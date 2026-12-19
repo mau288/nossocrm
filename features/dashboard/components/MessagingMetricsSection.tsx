@@ -212,6 +212,17 @@ export function MessagingMetricsSection({ period }: { period: PeriodFilter }) {
               <p className="text-sm text-slate-500 dark:text-slate-400">
                 As métricas aparecerão quando mensagens forem enviadas pelo sistema.
               </p>
+              {/* ARK (vistoria 19/12, rodada 3): escolher um vendedor sem mensagem escondia o
+                  seletor junto; so dava para voltar recarregando a pagina. */}
+              {selectedUserId !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedUserId('all')}
+                  className="mt-2 text-sm font-medium text-primary-600 dark:text-primary-400 hover:underline"
+                >
+                  Voltar para a equipe toda
+                </button>
+              )}
             </div>
           </div>
         </div>

@@ -73,6 +73,18 @@ export const ConversationList = memo(function ConversationList({
   // ARK: 'awaiting' = aba "Nao respondidas" (aberta + ultima mensagem do lead)
   const [statusFilter, setStatusFilter] = useState<ConversationStatus | 'all' | 'awaiting'>('open');
   const [searchQuery, setSearchQuery] = useState('');
+  // ARK (vistoria 19/12, rodada 2): a busca ia ao banco a CADA tecla (ILIKE em 7,7 mil conversas, com
+  // canal, contato e responsavel) e cada variante ficava em cache. Agora espera 300 ms sem digitar.
+  // Limpar o campo vale na hora.
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    if (!searchQuery) {
+      setDebouncedSearch('');
+      return;
+    }
+    const t = setTimeout(() => setDebouncedSearch(searchQuery), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
   // ARK (06/11/2026): "Abrir por numero"
   const [showOpenByPhone, setShowOpenByPhone] = useState(false);
   const [phoneInput, setPhoneInput] = useState('');
@@ -136,11 +148,11 @@ export const ConversationList = memo(function ConversationList({
     status: statusFilter === 'awaiting' ? 'open' : statusFilter,
     awaitingReply: statusFilter === 'awaiting' || undefined,
     businessUnitId,
-    search: searchQuery || undefined,
+    search: debouncedSearch || undefined,
     channelType: channelFilter !== 'all' ? channelFilter : undefined,
     hasUnread: showUnreadOnly || undefined,
     tags: tagFilter.length ? tagFilter : undefined,
-  }), [statusFilter, businessUnitId, searchQuery, channelFilter, showUnreadOnly, tagFilter]);
+  }), [statusFilter, businessUnitId, debouncedSearch, channelFilter, showUnreadOnly, tagFilter]);
 
   const {
     data: conversations,

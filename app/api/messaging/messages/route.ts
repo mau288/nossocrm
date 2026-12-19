@@ -149,6 +149,9 @@ export async function POST(request: NextRequest) {
             .from('messaging_messages')
             .select('external_id, metadata')
             .eq('id', replyToMessageId)
+            // ARK (vistoria 19/12, rodada 2): a mensagem citada tem que ser da mesma conversa
+            // (a busca usa a chave de servico, que ignora as regras de acesso).
+            .eq('conversation_id', conversationId)
             .maybeSingle();
 
           if (replyMsg) {
@@ -192,6 +195,22 @@ export async function POST(request: NextRequest) {
         }
       } catch (err: unknown) {
         console.error('[messaging/messages] background send failed:', err instanceof Error ? err.message : err, err instanceof Error ? err.stack : '');
+        // ARK (vistoria 19/12, rodada 3): um erro aqui deixava a mensagem com o reloginho para
+        // sempre (havia uma assim desde 31/08). Se ela ainda esta "na fila", vira falha visivel.
+        try {
+          await supabaseAdmin
+            .from('messaging_messages')
+            .update({
+              status: 'failed',
+              error_code: 'SEND_EXCEPTION',
+              error_message: err instanceof Error ? err.message.slice(0, 300) : 'Erro inesperado no envio',
+              failed_at: new Date().toISOString(),
+            })
+            .eq('id', messageId)
+            .eq('status', 'queued');
+        } catch {
+          // sem mais o que fazer aqui
+        }
       }
     });
 

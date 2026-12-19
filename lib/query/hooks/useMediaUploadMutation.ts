@@ -18,6 +18,7 @@ interface MediaUploadResult {
 
 export function useMediaUploadMutation() {
   return useMutation({
+    retry: false, // upload repetido = arquivo enviado em dobro
     mutationFn: async ({
       file,
       conversationId,

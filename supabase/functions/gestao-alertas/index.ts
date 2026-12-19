@@ -315,6 +315,26 @@ function fmtMeta(goalType: string, v: number): string {
   return `${Math.round(v)}`;
 }
 
+/**
+ * Copia de `parseAlvoBr` (lib/boards/goal-progress.ts): le o alvo da meta do jeito brasileiro.
+ *   "135" -> 135 · "50.000" -> 50000 · "R$ 50.000,00" -> 50000 · "1.500,50" -> 1500.5 · "12.5" -> 12.5
+ */
+function parseAlvoBr(texto: string | null | undefined): number {
+  if (!texto) return 0;
+  const limpo = String(texto).replace(/[^0-9.,]/g, "");
+  if (!limpo) return 0;
+  let normalizado: string;
+  if (limpo.includes(",")) {
+    normalizado = limpo.replace(/\./g, "").replace(",", ".");
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(limpo)) {
+    normalizado = limpo.replace(/\./g, "");
+  } else {
+    normalizado = limpo;
+  }
+  const n = parseFloat(normalizado);
+  return Number.isFinite(n) ? n : 0;
+}
+
 async function alertGoals(supabase: Supa, s: Settings, today: string): Promise<string | null> {
   const linhas: string[] = [];
 
@@ -344,7 +364,10 @@ async function alertGoals(supabase: Supa, s: Settings, today: string): Promise<s
     .gte("goal_end_date", today);
 
   for (const b of ((boards ?? []) as BoardRow[])) {
-    const alvo = parseFloat(String(b.goal_target_value ?? "").replace(/[^0-9.]/g, ""));
+    // ARK (vistoria 19/12, rodada 3): a tela ja lia o alvo no formato brasileiro (parseAlvoBr),
+    // mas este alerta ainda fazia a conta antiga: "50.000" virava 50, o percentual passava de
+    // 100 % e o alerta de meta em risco desse funil NUNCA saia.
+    const alvo = parseAlvoBr(b.goal_target_value);
     if (!alvo || !b.goal_start_date || !b.goal_end_date) continue;
     const { data: deals } = await supabase
       .from("deals")

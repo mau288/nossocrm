@@ -2,6 +2,7 @@ import { createStaticAdminClient } from '@/lib/supabase/server';
 import { normalizeEmail, normalizePhone } from '@/lib/public-api/sanitize';
 import { resolveBoardId } from '@/lib/public-api/resolve';
 import { sanitizeUUID } from '@/lib/supabase/utils';
+import { phoneLookupVariants } from '@/lib/phone';
 
 export type MoveStageTarget =
   | { to_stage_id: string }
@@ -149,18 +150,38 @@ export async function moveStageByIdentity(opts: {
   const wonStageId = sanitizeUUID((boardCfg as any)?.won_stage_id) || null;
   const lostStageId = sanitizeUUID((boardCfg as any)?.lost_stage_id) || null;
 
-  let contactsQuery = sb
-    .from('contacts')
-    .select('id')
-    .eq('organization_id', opts.organizationId)
-    .is('deleted_at', null);
-  if (phone && email) contactsQuery = contactsQuery.or(`phone.eq.${phone},email.eq.${email}`);
-  else if (phone) contactsQuery = contactsQuery.eq('phone', phone);
-  else contactsQuery = contactsQuery.eq('email', email);
-
-  const { data: contacts, error: contactsError } = await contactsQuery.limit(20);
-  if (contactsError) return { ok: false as const, status: 500, body: { error: contactsError.message, code: 'DB_ERROR' } };
-  const contactIds = (contacts || []).map((c: any) => c.id).filter(Boolean);
+  // ARK (vistoria 19/12, rodada 4): a busca era por igualdade exata. O n8n manda o telefone como
+  // veio do WhatsApp (muitas vezes sem o nono digito) e o contato esta gravado com o 9: a resposta
+  // era 404 "Deal not found" e o card ficava parado na etapa antiga sem ninguem perceber. Agora
+  // procura as variantes do telefone (com/sem 9) e o e-mail em consultas separadas; contato que ja
+  // foi fundido em outro fica de fora.
+  const idsAchados = new Set<string>();
+  if (phone) {
+    const variantes = phoneLookupVariants(phone);
+    const { data: porTelefone, error: erroTelefone } = await sb
+      .from('contacts')
+      .select('id')
+      .eq('organization_id', opts.organizationId)
+      .is('deleted_at', null)
+      .is('merged_into_id', null)
+      .in('phone', variantes.length > 0 ? variantes : [phone])
+      .limit(20);
+    if (erroTelefone) return { ok: false as const, status: 500, body: { error: erroTelefone.message, code: 'DB_ERROR' } };
+    for (const c of porTelefone || []) if ((c as any).id) idsAchados.add((c as any).id);
+  }
+  if (email) {
+    const { data: porEmail, error: erroEmail } = await sb
+      .from('contacts')
+      .select('id')
+      .eq('organization_id', opts.organizationId)
+      .is('deleted_at', null)
+      .is('merged_into_id', null)
+      .eq('email', email)
+      .limit(20);
+    if (erroEmail) return { ok: false as const, status: 500, body: { error: erroEmail.message, code: 'DB_ERROR' } };
+    for (const c of porEmail || []) if ((c as any).id) idsAchados.add((c as any).id);
+  }
+  const contactIds = Array.from(idsAchados);
   if (contactIds.length === 0) return { ok: false as const, status: 404, body: { error: 'Deal not found for this identity', code: 'NOT_FOUND' } };
 
   const { data: deals, error: dealsError } = await sb

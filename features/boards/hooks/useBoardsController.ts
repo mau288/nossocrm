@@ -21,6 +21,7 @@ import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
 import { useLifecycleStages } from '@/lib/query/hooks/useLifecycleStagesQuery';
 import { useAI } from '@/context/AIContext';
+import { inicioDoDiaLocal, fimDoDiaLocal } from '@/lib/utils/dataLocal';
 
 /**
  * Função pública `isDealRotting` do projeto.
@@ -362,13 +363,10 @@ export const useBoardsController = () => {
     const searchLower = searchTerm.toLowerCase();
 
     // Parse das datas do filtro uma única vez (antes era new Date() por deal)
-    const startTime = dateRange.start ? new Date(dateRange.start).getTime() : null;
-    let endTime: number | null = null;
-    if (dateRange.end) {
-      const endDate = new Date(dateRange.end);
-      endDate.setHours(23, 59, 59, 999);
-      endTime = endDate.getTime();
-    }
+    // ARK (vistoria 19/12, rodada 3): `new Date("2026-12-31")` e meia-noite UTC (30/12 as 21h
+    // daqui); o filtro "ate 31/12" fechava em 30/12 23:59 e o dia 31 ficava de fora.
+    const startTime = dateRange.start ? inicioDoDiaLocal(dateRange.start).getTime() : null;
+    const endTime: number | null = dateRange.end ? fimDoDiaLocal(dateRange.end).getTime() : null;
     const hasDateFilter = startTime !== null || endTime !== null;
 
     return deals.filter(l => {
@@ -491,6 +489,14 @@ export const useBoardsController = () => {
         return;
       }
 
+      // ARK (vistoria 19/12, rodada 3): soltar o card na PROPRIA coluna contava como mover:
+      // zerava o tempo na etapa, criava "Moveu para X" na linha do tempo e, em coluna de ganho,
+      // regravava a data de fechamento para agora (ou reabria o negocio, conforme o funil).
+      if (deal.status === stageId) {
+        setDraggingId(null);
+        return;
+      }
+
       // Find the target stage to check if it's a won/lost stage
       const targetStage = activeBoard.stages.find(s => s.id === stageId);
 
@@ -555,6 +561,9 @@ export const useBoardsController = () => {
       addToast('Aguarde o negócio salvar para mover (1s) e tente novamente.', 'info');
       return;
     }
+
+    // ARK (vistoria 19/12, rodada 3): mesma etapa = nada a fazer (ver handleDrop).
+    if (deal.status === newStageId) return;
 
     // Find the target stage to check if it's a lost stage
     const targetStage = activeBoard.stages.find(s => s.id === newStageId);

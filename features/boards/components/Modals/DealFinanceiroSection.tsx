@@ -62,7 +62,9 @@ export const DealFinanceiroSection: React.FC<Props> = ({ deal, updateDeal }) => 
             <label className="block text-[11px] text-slate-500 mb-1">Gateway</label>
             <select
               value={deal.gatewayId || ''}
-              onChange={(e) => updateDeal(deal.id, { gatewayId: e.target.value || undefined })}
+              // ARK (vistoria 19/12, rodada 3): limpar mandava `undefined`, que o conversor ignora:
+              // parecia limpar e voltava ao recarregar. String vazia vira NULL no banco.
+              onChange={(e) => updateDeal(deal.id, { gatewayId: e.target.value })}
               className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-black/20 text-sm dark:text-white outline-none focus:ring-2 focus:ring-primary-500"
             >
               <option value="">— sem gateway —</option>
@@ -76,7 +78,7 @@ export const DealFinanceiroSection: React.FC<Props> = ({ deal, updateDeal }) => 
             <label className="block text-[11px] text-slate-500 mb-1">Forma de pagamento</label>
             <select
               value={deal.paymentMethod || ''}
-              onChange={(e) => updateDeal(deal.id, { paymentMethod: (e.target.value || undefined) as PaymentMethod | undefined })}
+              onChange={(e) => updateDeal(deal.id, { paymentMethod: e.target.value as PaymentMethod })}
               className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-black/20 text-sm dark:text-white outline-none focus:ring-2 focus:ring-primary-500"
             >
               <option value="">— não informada —</option>

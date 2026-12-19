@@ -405,7 +405,8 @@ Deno.serve(async (req) => {
     // Check verifyToken in settings first, then fallback to credentials (legacy)
     const verifyToken = settings?.verifyToken || credentials?.verifyToken;
     if (!verifyToken || token !== verifyToken) {
-      console.log("Verify token mismatch:", { received: token, expected: verifyToken });
+      // ARK (vistoria 19/12, rodada 2): o log gravava o token CERTO a cada tentativa errada.
+      console.log("Verify token mismatch");
       return json(403, { error: "Verification failed" });
     }
 

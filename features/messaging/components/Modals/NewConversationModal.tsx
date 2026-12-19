@@ -135,7 +135,14 @@ export function NewConversationModal({
     if (clean.length <= 11) {
       return `(${clean.slice(0, 2)}) ${clean.slice(2, 7)}-${clean.slice(7)}`;
     }
-    return `(${clean.slice(0, 2)}) ${clean.slice(2, 7)}-${clean.slice(7, 11)}`;
+    // ARK (vistoria 19/12, rodada 3): numero com o 55 (12 ou 13 digitos) aparecia cortado como
+    // "(55) 16981-4034" e, ao tocar no campo, os dois ultimos digitos se perdiam de verdade.
+    if (clean.startsWith('55') && clean.length <= 13) {
+      const local = clean.slice(4);
+      const meio = local.length - 4;
+      return `+55 (${clean.slice(2, 4)}) ${local.slice(0, meio)}-${local.slice(meio)}`;
+    }
+    return `+${clean}`;
   };
 
   return (

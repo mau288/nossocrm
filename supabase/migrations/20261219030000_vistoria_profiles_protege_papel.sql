@@ -1,12 +1,15 @@
--- PROPOSTA (19/12/2026) — NAO APLICADA. Vistoria do CRM, achado S1.
+-- PROPOSTA (19/12/2026) — APLICADA em 19/12/2026 (OK do Mauricio). Vistoria do CRM, achado S1.
 -- So vira migracao (mover para supabase/migrations/) depois do OK do Mauricio e do ensaio em
--- transacao com ROLLBACK. Nao foi ensaiada: o token da Management API estava vencido no dia.
+-- transacao com ROLLBACK.
+-- ENSAIADA em 19/12/2026 (tudo desfeito no fim): vendedor->admin BLOQUEADO (42501); vendedor edita o proprio
+-- perfil passa; admin logado trocando o proprio papel pelo navegador bloqueado; servidor (chave de servico) passa.
+-- Controle sem a trava, no mesmo dia: vendedor->admin PASSOU. Politica real conferida em pg_policy: so `id = auth.uid()`.
 --
 -- PROBLEMA
 --   A regra "profiles_update" (20260221200001) so confere `id = auth.uid()`. Ela deixa o usuario
 --   editar a PROPRIA linha inteira — inclusive `role` e `organization_id`. Pelo navegador, um
 --   vendedor consegue se promover a admin com um PATCH direto no PostgREST.
---   Confirmado no texto das migrations; a politica real do banco nao pode ser lida sem o token.
+--   Confirmado no banco (pg_policy) e por teste desfeito em 19/12/2026.
 --
 -- CORRECAO
 --   Gatilho BEFORE UPDATE: quando quem altera e um usuario logado (JWT `authenticated`), `role`,

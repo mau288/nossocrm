@@ -17,6 +17,7 @@ import { Contact, CRMCompany, OrganizationId, PaginationState, PaginatedResponse
 import { sanitizeUUID, sanitizeText, sanitizeNumber } from './utils';
 import { normalizePhoneE164, normalizeSocialUsername } from '@/lib/phone';
 import { sanitizePostgrestValue } from '@/lib/utils/sanitize';
+import { inicioDoDiaLocal, fimDoDiaLocal } from '@/lib/utils/dataLocal';
 
 async function getCurrentOrganizationId(): Promise<string | null> {
   if (!supabase) return null;
@@ -278,15 +279,27 @@ export const contactsService = {
         return { data: [], error: null };
       }
 
-      let contactsQuery = supabase
-        .from('contacts')
-        .select('*')
-        .is('deleted_at', null);
-      if (options?.signal) contactsQuery = contactsQuery.abortSignal(options.signal);
-      const { data, error } = await contactsQuery.in('id', uniqueIds);
+      // ARK (vistoria 19/12, rodada 2): os ids vao na URL (37 caracteres cada). Com 389 negocios a
+      // Visao Geral ja montava uma URL de ~14 KB; mais algumas dezenas e o pedido estoura o limite do
+      // servidor e a tela cai. Lotes de 100, em paralelo.
+      const LOTE = 100;
+      const lotes: string[][] = [];
+      for (let i = 0; i < uniqueIds.length; i += LOTE) lotes.push(uniqueIds.slice(i, i + LOTE));
+      const respostas = await Promise.all(
+        lotes.map((lote) => {
+          let contactsQuery = supabase
+            .from('contacts')
+            .select('*')
+            .is('deleted_at', null);
+          if (options?.signal) contactsQuery = contactsQuery.abortSignal(options.signal);
+          return contactsQuery.in('id', lote);
+        }),
+      );
+      const falha = respostas.find((r) => r.error);
+      if (falha?.error) return { data: null, error: falha.error };
+      const data = respostas.flatMap((r) => r.data || []);
 
-      if (error) return { data: null, error };
-      return { data: (data || []).map(c => transformContact(c as DbContact)), error: null };
+      return { data: data.map(c => transformContact(c as DbContact)), error: null };
     } catch (e) {
       return { data: null, error: e as Error };
     }
@@ -434,11 +447,13 @@ export const contactsService = {
         }
 
         // T011: Date range filters
+        // ARK (vistoria 19/12, rodada 3): a data ia crua ("2026-12-19" = meia-noite UTC = 18/12 as
+        // 21h daqui). "Ate 19/12" deixava de fora todo mundo que entrou no dia 19.
         if (filters.dateStart) {
-          query = query.gte('created_at', filters.dateStart);
+          query = query.gte('created_at', inicioDoDiaLocal(filters.dateStart).toISOString());
         }
         if (filters.dateEnd) {
-          query = query.lte('created_at', filters.dateEnd);
+          query = query.lte('created_at', fimDoDiaLocal(filters.dateEnd).toISOString());
         }
 
         // Client company filter
@@ -514,13 +529,17 @@ export const contactsService = {
       if (identityError) return { data: null, error: identityError };
       const contactId = (identity as { contact_id?: string } | null)?.contact_id;
       if (!contactId) return { data: null, error: new Error('Contato não criado') };
+      // ARK (vistoria 19/12, rodada 3): quando a porta de identidade REAPROVEITA um contato
+      // (mesmo telefone ou e-mail), o padrao LEAD/ACTIVE do formulario rebaixava quem ja era
+      // cliente. Etapa e status padrao so valem para contato criado agora.
+      const foiCriado = (identity as { created?: boolean } | null)?.created !== false;
 
       const extras: Record<string, unknown> = {
         role: sanitizeText(contact.role),
         client_company_id: sanitizeUUID(contact.clientCompanyId || contact.companyId),
         notes: sanitizeText(contact.notes),
-        status: contact.status || 'ACTIVE',
-        stage: contact.stage || 'LEAD',
+        status: foiCriado ? (contact.status || 'ACTIVE') : undefined,
+        stage: foiCriado ? (contact.stage || 'LEAD') : undefined,
         birth_date: sanitizeText(contact.birthDate),
         last_interaction: sanitizeText(contact.lastInteraction),
         last_purchase_date: sanitizeText(contact.lastPurchaseDate),
@@ -582,6 +601,8 @@ export const contactsService = {
       if (!supabase) {
         return { error: new Error('Supabase não configurado') };
       }
+      const travaFusao = await motivoQueImpedeExcluir(id);
+      if (travaFusao) return { error: new Error(travaFusao) };
       // UX: ao excluir contato, também removemos atividades "contact-only"
       // (FK em activities.contact_id é SET NULL, então deletamos explicitamente
       // para evitar tarefas órfãs aparecerem no Inbox/Focus.)
@@ -642,6 +663,8 @@ export const contactsService = {
       if (!supabase) {
         return { error: new Error('Supabase não configurado') };
       }
+      const travaFusao = await motivoQueImpedeExcluir(contactId);
+      if (travaFusao) return { error: new Error(travaFusao) };
       // First delete all deals for this contact
       const { error: dealsError } = await supabase
         .from('deals')
@@ -832,3 +855,31 @@ export const companiesService = {
     }
   },
 };
+
+/**
+ * ARK (vistoria 19/12, rodada 3): contato que ja recebeu uma FUSAO nao pode ser apagado — o banco
+ * recusa (o historico da fusao aponta para ele). O problema: a exclusao apagava ANTES os negocios
+ * (ou as atividades) e so depois falhava no contato, entao os negocios sumiam e o contato ficava.
+ * Esta conferencia roda antes de apagar qualquer coisa.
+ */
+async function motivoQueImpedeExcluir(idRecebido: string): Promise<string | null> {
+  if (!supabase) return null;
+  const contactId = sanitizeUUID(idRecebido);
+  if (!contactId) return null;
+  const aviso =
+    'Este contato já recebeu a fusão de outro contato e não pode ser excluído por aqui. ' +
+    'Nada foi apagado. Se precisar mesmo remover, fale com o administrador.';
+  const { data: origens } = await supabase
+    .from('contacts')
+    .select('id')
+    .eq('merged_into_id', contactId)
+    .limit(1);
+  if (origens && origens.length > 0) return aviso;
+  const { data: registros } = await supabase
+    .from('contact_merge_log')
+    .select('id')
+    .or(`target_contact_id.eq.${contactId},source_contact_id.eq.${contactId}`)
+    .limit(1);
+  if (registros && registros.length > 0) return aviso;
+  return null;
+}

@@ -126,10 +126,30 @@ function normalizeStage(v: string | undefined): string | undefined {
   return undefined;
 }
 
+// ARK (vistoria 19/12, rodada 2): teto do arquivo de importacao. 15 MB cabem ~100 mil linhas de CSV.
+const MAX_IMPORT_BYTES = 15 * 1024 * 1024;
+
 export async function POST(req: Request) {
   try {
+    // ARK (vistoria 19/12, rodada 2): o login era conferido so DEPOIS de ler e interpretar o arquivo
+    // inteiro. Quem nao estava logado conseguia fazer o servidor processar um CSV de qualquer tamanho.
+    {
+      const authClient = await createClient();
+      const { data: { user: earlyUser }, error: earlyError } = await authClient.auth.getUser();
+      if (earlyError || !earlyUser) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      }
+    }
+    const declarado = Number(req.headers.get('content-length') ?? 0);
+    if (declarado > MAX_IMPORT_BYTES + 64 * 1024) {
+      return NextResponse.json({ error: 'Arquivo grande demais (limite de 15 MB). Divida a lista em partes.' }, { status: 413 });
+    }
+
     const form = await req.formData();
     const file = form.get('file');
+    if (file instanceof File && file.size > MAX_IMPORT_BYTES) {
+      return NextResponse.json({ error: 'Arquivo grande demais (limite de 15 MB). Divida a lista em partes.' }, { status: 413 });
+    }
     const modeRaw = form.get('mode');
     const delimiterRaw = form.get('delimiter');
     const createCompanies = BooleanStringSchema.parse(String(form.get('createCompanies') ?? 'true'));
@@ -403,9 +423,20 @@ export async function POST(req: Request) {
         const id = existingIds[0];
         // tags: nunca apaga as que o contato ja tinha
         const mergedTags = unionTags(existingTagsById.get(id), globalTags, p.data.tags);
+        // ARK (vistoria 19/12, rodada 3): o update mandava a linha inteira. Planilha so com nome e
+        // e-mail APAGAVA telefone, cargo, empresa e notas de quem ja existia e devolvia a pessoa
+        // para LEAD/ACTIVE (mesmo sendo cliente). Agora so entra a coluna que veio preenchida.
+        const patch: Record<string, unknown> = { updated_at: base.updated_at, tags: mergedTags };
+        if (p.data.name) patch.name = p.data.name;
+        if (phoneE164) patch.phone = phoneE164;
+        if (p.data.role) patch.role = p.data.role;
+        if (companyId) patch.client_company_id = companyId;
+        if (p.data.notes) patch.notes = p.data.notes;
+        if (p.data.status) patch.status = p.data.status;
+        if (p.data.stage) patch.stage = p.data.stage;
         const { error: updateError } = await supabase
           .from('contacts')
-          .update({ ...base, tags: mergedTags })
+          .update(patch)
           .eq('id', id);
 
         if (updateError) {

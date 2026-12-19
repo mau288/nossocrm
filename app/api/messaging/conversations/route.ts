@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server';
 import { isAllowedOrigin } from '@/lib/security/sameOrigin';
 import { normalizePhoneE164 } from '@/lib/phone';
+import { sanitizePostgrestValue } from '@/lib/utils/sanitize';
 import type { ConversationStatus, ConversationPriority } from '@/lib/messaging/types';
 
 function json<T>(body: T, status = 200): Response {
@@ -92,7 +93,12 @@ export async function GET(req: Request) {
   }
 
   if (search) {
-    query = query.or(`external_contact_name.ilike.%${search}%,external_contact_id.ilike.%${search}%`);
+    // ARK (vistoria 19/12, rodada 2): o texto ia cru para o filtro; virgula ou parentese na busca
+    // quebrava a consulta (500) ou acrescentava condicoes. Mesmo tratamento de messages/search.
+    const s = sanitizePostgrestValue(search);
+    if (s) {
+      query = query.or(`external_contact_name.ilike.%${s}%,external_contact_id.ilike.%${s}%`);
+    }
   }
 
   // Ordering and pagination

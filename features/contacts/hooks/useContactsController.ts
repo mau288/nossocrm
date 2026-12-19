@@ -90,12 +90,25 @@ export const useContactsController = () => {
     setPagination(prev => ({ ...prev, pageIndex: 0 }));
   }, [sortBy]);
 
+  // ARK (vistoria 19/12, rodada 2): a busca ia ao banco a cada tecla (5 ILIKE em 7 mil contatos).
+  // Espera 300 ms sem digitar; limpar o campo vale na hora. A pagina volta para a primeira ja na
+  // tecla (filterKey abaixo usa `search`), entao nao ha risco de pagina inexistente.
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  useEffect(() => {
+    if (!search) {
+      setDebouncedSearch('');
+      return;
+    }
+    const t = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
   // T027-T028: Build server filters from state
   const serverFilters = useMemo<ContactsServerFilters | undefined>(() => {
     const filters: ContactsServerFilters = {};
 
-    if (search.trim()) {
-      filters.search = search.trim();
+    if (debouncedSearch.trim()) {
+      filters.search = debouncedSearch.trim();
     }
     if (stageFilter !== 'ALL') {
       filters.stage = stageFilter;
@@ -116,7 +129,7 @@ export const useContactsController = () => {
 
     // Return filters (always has at least sorting)
     return filters;
-  }, [search, stageFilter, statusFilter, dateRange, sortBy, sortOrder]);
+  }, [debouncedSearch, stageFilter, statusFilter, dateRange, sortBy, sortOrder]);
 
   // T029: Track filter changes to reset pagination synchronously
   // This prevents 416 errors when filters change while on a high page number
