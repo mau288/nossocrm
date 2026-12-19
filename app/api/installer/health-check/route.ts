@@ -105,6 +105,13 @@ async function checkDatabaseHealth(dbUrl: string): Promise<{
 }
 
 export async function POST(req: Request) {
+  // ARK (vistoria 19/12, rodada 2): esta era a unica rota do instalador sem a trava. Sem login, qualquer
+  // pessoa fazia o servidor abrir conexao de banco para o endereco que ela mandasse no corpo. Com o
+  // instalador desligado (INSTALLER_ENABLED=false, como em producao), a rota nao existe.
+  if (process.env.INSTALLER_ENABLED === 'false') {
+    return Response.json({ error: 'Installer is disabled' }, { status: 403 });
+  }
+
   if (!isAllowedOrigin(req)) {
     return Response.json({ error: 'Forbidden' }, { status: 403 });
   }

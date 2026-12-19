@@ -11,7 +11,9 @@ declare global {
 }
 import { Send, Paperclip, Smile, Clock, FileText, X, Loader2, Image, File as FileIcon, Mic, Square, Reply, Sticker } from 'lucide-react';
 import dynamic from 'next/dynamic';
-import { type EmojiClickData, Theme } from 'emoji-picker-react';
+// ARK (vistoria 19/12, rodada 2): so tipos aqui. O import de valor (`Theme`) puxava a biblioteca de
+// emojis inteira para o carregamento inicial da tela, anulando o `dynamic()` logo abaixo.
+import type { EmojiClickData, Theme } from 'emoji-picker-react';
 
 const EmojiPicker = dynamic(() => import('emoji-picker-react'), {
   ssr: false,
@@ -774,7 +776,7 @@ export function MessageInput({ conversation, replyTo, onCancelReply }: MessageIn
               <div className="absolute bottom-full right-0 mb-2 z-50">
                 <EmojiPicker
                   onEmojiClick={handleEmojiClick}
-                  theme={Theme.AUTO}
+                  theme={'auto' as Theme}
                   width={320}
                   height={400}
                   searchPlaceholder="Buscar emoji..."

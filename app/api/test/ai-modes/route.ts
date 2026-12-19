@@ -25,6 +25,13 @@ import type { LearnedPattern } from '@/lib/ai/agent/few-shot-learner';
 // =============================================================================
 
 export async function GET() {
+  // ARK (vistoria 19/12, rodada 2): rota de depuracao que estava ABERTA em producao para qualquer usuario
+  // logado (gastava a chave de IA da organizacao e mostrava o comeco dos prompts). Mesma trava das irmas
+  // test/cleanup e test/setup-mode: so existe em desenvolvimento, com opt-in explicito.
+  if (process.env.NODE_ENV !== 'development' || process.env.ALLOW_TEST_ROUTES !== 'true') {
+    return NextResponse.json({ error: 'Not Found' }, { status: 404 });
+  }
+
   try {
     const supabase = await createClient();
 
@@ -158,6 +165,13 @@ export async function GET() {
 // =============================================================================
 
 export async function POST(request: NextRequest) {
+  // ARK (vistoria 19/12, rodada 2): rota de depuracao que estava ABERTA em producao para qualquer usuario
+  // logado (gastava a chave de IA da organizacao e mostrava o comeco dos prompts). Mesma trava das irmas
+  // test/cleanup e test/setup-mode: so existe em desenvolvimento, com opt-in explicito.
+  if (process.env.NODE_ENV !== 'development' || process.env.ALLOW_TEST_ROUTES !== 'true') {
+    return NextResponse.json({ error: 'Not Found' }, { status: 404 });
+  }
+
   try {
     const supabase = await createClient();
     const body = await request.json();

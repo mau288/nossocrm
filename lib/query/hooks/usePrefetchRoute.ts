@@ -7,7 +7,7 @@ import { queryKeys, DEALS_VIEW_KEY } from '../queryKeys';
 import { dealsBoardViewKey } from '../dealsViewCache';
 import { useUIState } from '@/store/uiState';
 import { dealsViewQueryFn, dealsBoardViewQueryFn } from './useDealsQuery';
-import { boardsService, contactsService, companiesService, activitiesService, dealsService } from '@/lib/supabase';
+import { boardsService, companiesService, activitiesService, dealsService } from '@/lib/supabase';
 
 const STALE_30S  = 30  * 1000;
 const STALE_2MIN =  2  * 60 * 1000;
@@ -39,15 +39,9 @@ const ROUTE_PREFETCH: Readonly<Record<string, PrefetchEntry[]>> = {
   ],
 
   '/contacts': [
-    {
-      queryKey: queryKeys.contacts.lists(),
-      queryFn: async () => {
-        const { data, error } = await contactsService.getAll();
-        if (error) throw error;
-        return data ?? [];
-      },
-      staleTime: STALE_2MIN,
-    },
+    // ARK (vistoria 19/12, rodada 2): aqui era pre-carregado `contactsService.getAll()` (1.000 contatos,
+    // ~600 KB) so de passar o mouse no menu. A tela de Contatos nao usa essa chave (ela pagina com
+    // useContactsPaginated), entao era download jogado fora.
     {
       queryKey: queryKeys.companies.lists(),
       queryFn: async () => {

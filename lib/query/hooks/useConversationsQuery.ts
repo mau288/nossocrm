@@ -634,14 +634,15 @@ export function useMarkConversationRead() {
         list.map((conv) => (conv.id === conversationId ? { ...conv, unreadCount: 0 } : conv))
       );
     },
-    onSettled: () => {
-      // Skip conversations-list invalidation while a delete is in-progress.
-      // The delete mutation handles cache cleanup directly, and invalidating here
-      // triggers a refetch that can return the conversation from DB before it's
-      // fully deleted, causing it to flash back into the list.
-      if (pendingDeletionIds.size === 0) {
+    onSettled: (_data, _error, conversationId) => {
+      // ARK (vistoria 19/12, rodada 2): aqui era invalidada a chave `all`, o que refazia TODAS as
+      // paginas carregadas da lista (40 conversas cada, com canal, contato e responsavel) a cada
+      // clique numa conversa com nao lidas. A lista ja fica certa pelo ajuste otimista acima e pelo
+      // UPDATE de `messaging_conversations` que chega no Realtime; o polling de 15 s cobre o resto.
+      // Basta refazer o detalhe da conversa aberta e o contador.
+      if (conversationId && pendingDeletionIds.size === 0) {
         queryClient.invalidateQueries({
-          queryKey: queryKeys.messagingConversations.all,
+          queryKey: queryKeys.messagingConversations.detail(conversationId),
         });
       }
       queryClient.invalidateQueries({

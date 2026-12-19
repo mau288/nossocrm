@@ -149,6 +149,9 @@ export async function POST(request: NextRequest) {
             .from('messaging_messages')
             .select('external_id, metadata')
             .eq('id', replyToMessageId)
+            // ARK (vistoria 19/12, rodada 2): a mensagem citada tem que ser da mesma conversa
+            // (a busca usa a chave de servico, que ignora as regras de acesso).
+            .eq('conversation_id', conversationId)
             .maybeSingle();
 
           if (replyMsg) {
