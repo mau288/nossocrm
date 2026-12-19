@@ -1,4 +1,4 @@
--- PROPOSTA (19/12/2026, rodada 2) - NAO APLICADA. Achado V1 (velocidade).
+-- PROPOSTA (19/12/2026, rodada 2) - APLICADA em 19/12/2026 (OK do Mauricio). Achado V1 (velocidade).
 --
 -- PROBLEMA
 --   A lista de conversas da tela Mensagens ordena por

@@ -1,4 +1,4 @@
--- PROPOSTA (19/12/2026) — NAO APLICADA. Vistoria do CRM, achado S1.
+-- PROPOSTA (19/12/2026) — APLICADA em 19/12/2026 (OK do Mauricio). Vistoria do CRM, achado S1.
 -- So vira migracao (mover para supabase/migrations/) depois do OK do Mauricio e do ensaio em
 -- transacao com ROLLBACK.
 -- ENSAIADA em 19/12/2026 (tudo desfeito no fim): vendedor->admin BLOQUEADO (42501); vendedor edita o proprio

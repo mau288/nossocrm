@@ -28,3 +28,16 @@ Esta pasta NAO e lida por nada. Os arquivos so viram migracao quando forem movid
 Ordem sugerida: desligar cadastro publico -> 07 -> 08 -> 01 -> 03 -> 04 -> 06 -> (05 e 02 com decisao). Cada uma vira arquivo em `supabase/migrations/`
 so depois do OK do Mauricio. 03 e 04 usam CREATE INDEX CONCURRENTLY: um comando por chamada, fora de transacao.
 
+## Aplicadas em 19/12/2026 (OK do Mauricio) - sairam desta pasta e viraram migracao
+
+| Era | Virou | Conferencia depois de aplicar |
+|---|---|---|
+| (configuracao) cadastro publico | `disable_signup = true` pela Management API | cadastro de fora: HTTP 422 signup_disabled; 5 usuarios antes e depois |
+| 07 | `migrations/20261219010000_vistoria_organizations_trava_exclusao.sql` | vendedor le 1 org, apagar barrado (42501), alterar 0 linhas; admin le e altera; CRM no ar |
+| 08 | `migrations/20261219020000_vistoria_cadastro_nao_confia_no_papel.sql` | cadastro pedindo admin nasce vendedor; servidor promove (ensaio desfeito) |
+| 01 | `migrations/20261219030000_vistoria_profiles_protege_papel.sql` | vendedor->admin barrado (42501); edita o proprio perfil; servidor troca papel |
+| 03 | `migrations/20261219040000_vistoria_indice_lista_conversas.sql` | indice valido, 528 kB |
+| 04 | `migrations/20261219050000_vistoria_indice_erros_webhook.sql` | indice valido, 16 kB; consulta do alerta 4,8 s -> 0,2 ms |
+
+Continuam aqui, esperando decisao: 02, 05 (apaga dado), 06, 09, 10.
+

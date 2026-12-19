@@ -1,4 +1,4 @@
--- PROPOSTA (19/12/2026, rodada 2) - NAO APLICADA. Achado S1 (seguranca). Anda junto com uma mudanca de
+-- PROPOSTA (19/12/2026, rodada 2) - APLICADA em 19/12/2026 (OK do Mauricio). Achado S1 (seguranca). Anda junto com uma mudanca de
 -- CONFIGURACAO (nao e SQL): desligar o cadastro publico no Supabase (Authentication > Sign In / Providers >
 -- "Allow new users to sign up" = desligado; pela API: PATCH /v1/projects/<ref>/config/auth {"disable_signup": true}).
 --

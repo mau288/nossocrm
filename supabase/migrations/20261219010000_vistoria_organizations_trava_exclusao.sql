@@ -1,4 +1,4 @@
--- PROPOSTA (19/12/2026, rodada 2) - NAO APLICADA. Achado S2 (seguranca) - O MAIS GRAVE DA VISTORIA.
+-- APLICADA em 19/12/2026 (OK do Mauricio). Achado S2 (seguranca) - O MAIS GRAVE DA VISTORIA.
 --
 -- PROBLEMA
 --   A tabela `organizations` tem uma unica regra, "authenticated_access": FOR ALL TO authenticated

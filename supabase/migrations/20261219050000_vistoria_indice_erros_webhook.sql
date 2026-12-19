@@ -1,4 +1,4 @@
--- PROPOSTA (19/12/2026, rodada 2) - NAO APLICADA. Achado V2 (velocidade).
+-- PROPOSTA (19/12/2026, rodada 2) - APLICADA em 19/12/2026 (OK do Mauricio). Achado V2 (velocidade).
 --
 -- PROBLEMA
 --   A function gestao-alertas roda a cada 10 min (cron job 4) e consulta
