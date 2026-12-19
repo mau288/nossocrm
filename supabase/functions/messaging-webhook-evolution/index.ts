@@ -83,9 +83,17 @@ interface EvolutionMessageData {
   messageTimestamp?: number;
 }
 
+// ARK (19/12/2026): a Evolution 2.3.x manda o messages.update como OBJETO achatado
+// ({ keyId, fromMe, remoteJid, status: "DELIVERY_ACK" }), nao como lista de { key, update }.
+// O codigo so entendia a lista com status numerico: nenhum "entregue"/"lido" foi gravado
+// (0 lidas em 28.198 enviadas ate 19/12). Os dois formatos sao aceitos.
 interface EvolutionUpdateData {
-  key: EvolutionMessageKey;
-  update: { status?: number };
+  key?: EvolutionMessageKey;
+  update?: { status?: number | string };
+  keyId?: string;
+  fromMe?: boolean;
+  remoteJid?: string;
+  status?: number | string;
 }
 
 interface EvolutionUpsertPayload {
@@ -97,7 +105,7 @@ interface EvolutionUpsertPayload {
 interface EvolutionUpdatePayload {
   event: "messages.update";
   instance: string;
-  data: EvolutionUpdateData[];
+  data: EvolutionUpdateData[] | EvolutionUpdateData;
 }
 
 interface EvolutionConnectionUpdatePayload {
@@ -453,6 +461,59 @@ function mapNumericStatus(status: number): string | null {
 }
 
 /**
+ * Status do messages.update nos dois formatos: numero (3/4/5) ou texto da Evolution 2.3.x.
+ * "ERROR" fica de fora de proposito: medido em 19/12/2026, 94 de 107 mensagens com ERROR eram
+ * de grupo e parte das outras foi entregue antes ou depois — e ruido, nao falha de envio.
+ */
+function mapUpdateStatus(status: number | string | undefined): string | null {
+  if (typeof status === "number") return mapNumericStatus(status);
+  if (typeof status !== "string") return null;
+  const map: Record<string, string> = {
+    SERVER_ACK: "sent",
+    DELIVERY_ACK: "delivered",
+    READ: "read",
+    PLAYED: "read",
+  };
+  return map[status.toUpperCase()] ?? null;
+}
+
+/** Normaliza o corpo do messages.update (lista antiga ou objeto achatado) para uma lista unica. */
+function normalizeUpdates(
+  data: unknown
+): Array<{ externalId: string; fromMe: boolean; remoteJid: string; status: number | string | undefined }> {
+  const list = Array.isArray(data) ? data : data && typeof data === "object" ? [data] : [];
+  const out: Array<{ externalId: string; fromMe: boolean; remoteJid: string; status: number | string | undefined }> = [];
+  for (const raw of list as EvolutionUpdateData[]) {
+    const externalId = raw?.keyId ?? raw?.key?.id;
+    if (!externalId) continue;
+    out.push({
+      externalId,
+      fromMe: (raw.fromMe ?? raw.key?.fromMe) === true,
+      remoteJid: raw.remoteJid ?? raw.key?.remoteJid ?? "",
+      status: raw.status ?? raw.update?.status,
+    });
+  }
+  return out;
+}
+
+/**
+ * Evento de grupo ou de status@broadcast: o CRM nao trata grupo, entao nem grava no livro
+ * (medido em 19/12/2026: 824 dos ultimos 5.000 eventos, 16,5 %, eram de grupo ou broadcast).
+ */
+function isGroupOrBroadcastEvent(payload: EvolutionPayload, eventNorm: string): boolean {
+  const isIgnoredJid = (jid: unknown) =>
+    typeof jid === "string" && (jid.includes("@g.us") || jid === "status@broadcast");
+  if (eventNorm === "messages.upsert" || eventNorm === "send.message") {
+    return isIgnoredJid((payload as EvolutionUpsertPayload).data?.key?.remoteJid);
+  }
+  if (eventNorm === "messages.update") {
+    const updates = normalizeUpdates((payload as EvolutionUpdatePayload).data);
+    return updates.length > 0 && updates.every((u) => isIgnoredJid(u.remoteJid));
+  }
+  return false;
+}
+
+/**
  * Generate stable event ID for audit logging and deduplication.
  * Produces unique, deterministic IDs per event type:
  * - messages.upsert: evo_msg_{messageId}
@@ -473,11 +534,12 @@ function generateStableEventId(
   }
 
   if (eventNorm === "messages.update") {
-    const updates = (payload as EvolutionUpdatePayload).data;
-    if (Array.isArray(updates) && updates.length > 0) {
+    // ARK (19/12/2026): com o formato achatado o id caia sempre em "unknown_<agora>" e a
+    // deduplicacao nunca valia para status. Agora e mensagem + status nos dois formatos.
+    const updates = normalizeUpdates((payload as EvolutionUpdatePayload).data);
+    if (updates.length > 0) {
       const first = updates[0];
-      const status = first.update?.status ?? "unknown";
-      return `evo_status_${first.key.id}_${status}`;
+      return `evo_status_${first.externalId}_${first.status ?? "unknown"}`;
     }
     return `evo_status_unknown_${Date.now()}`;
   }
@@ -644,6 +706,12 @@ Deno.serve(async (req) => {
       .eq("id", channel.id);
     if (healErr) console.error("[Evolution] self-heal do status falhou:", healErr.message);
     else console.log(`[Evolution] canal ${channel.id} estava '${channel.status}', recebeu ${eventNorm}: marcado connected`);
+  }
+
+  // ARK (19/12/2026): evento de grupo/broadcast sai antes do livro — o CRM nao trata grupo e
+  // cada status de mensagem de grupo virava uma linha a mais em messaging_webhook_events.
+  if (isGroupOrBroadcastEvent(payload, eventNorm)) {
+    return json(200, { ok: true, ignored: "group" });
   }
 
   // =========================================================================
@@ -908,8 +976,24 @@ async function handleMessagesUpsert(
       .select("id")
       .single();
 
-    if (convCreateErr) throw convCreateErr;
-    conversationId = newConv.id;
+    if (convCreateErr) {
+      // ARK (19/12/2026): duas mensagens do mesmo numero novo chegando juntas — as duas nao acham
+      // a conversa, as duas tentam criar, e a segunda batia no UNIQUE (channel_id,
+      // external_contact_id) e a MENSAGEM se perdia (caso real: Chip Raul, 05/12/2026).
+      // Agora a segunda usa a conversa que a primeira acabou de criar.
+      if ((convCreateErr as { code?: string }).code !== "23505") throw convCreateErr;
+      const { data: raced, error: racedErr } = await supabase
+        .from("messaging_conversations")
+        .select("id, contact_id")
+        .eq("channel_id", channel.id)
+        .eq("external_contact_id", phone)
+        .maybeSingle();
+      if (racedErr || !raced) throw convCreateErr;
+      conversationId = raced.id;
+      contactId = raced.contact_id;
+    } else {
+      conversationId = newConv.id;
+    }
     // ARK (Onda 3 / 3.2): a regra de roteamento NAO roda mais na criacao da conversa — o negocio
     // nasce no banco (trigger trg_route_lead_on_reply) quando o lead responde a uma abordagem.
   }
@@ -1066,44 +1150,61 @@ async function handleMessagesUpdate(
   channel: { id: string },
   payload: EvolutionUpdatePayload
 ) {
-  const updates = payload.data;
-  if (!Array.isArray(updates)) return;
+  // ARK (19/12/2026): aceita a lista antiga e o objeto achatado da Evolution 2.3.x.
+  const updates = normalizeUpdates(payload.data);
+  // O status so anda para frente: um DELIVERY_ACK atrasado nao pode apagar um "lido".
+  const ORDER: Record<string, number> = { failed: 0, pending: 0, queued: 1, sent: 2, delivered: 3, read: 4 };
 
   for (const update of updates) {
     // Only process outbound message status updates
-    if (!update.key.fromMe) continue;
+    if (!update.fromMe) continue;
+    if (update.remoteJid.includes("@g.us") || update.remoteJid === "status@broadcast") continue;
 
-    const externalId = update.key.id;
-    const numericStatus = update.update?.status;
-    if (numericStatus === undefined) continue;
+    const externalId = update.externalId;
+    if (update.status === undefined) continue;
 
-    const newStatus = mapNumericStatus(numericStatus);
+    const newStatus = mapUpdateStatus(update.status);
     if (!newStatus) {
-      console.log(`[Evolution] Unmapped status code: ${numericStatus} for ${externalId}`);
+      console.log(`[Evolution] Unmapped status: ${update.status} for ${externalId}`);
       continue;
     }
 
     // Scope update to this channel (tenant isolation — defense-in-depth beyond RLS)
-    const { data: msgRow } = await supabase
-      .from("messaging_messages")
-      .select("id, messaging_conversations!inner(channel_id)")
-      .eq("external_id", externalId)
-      .eq("messaging_conversations.channel_id", channel.id)
-      .maybeSingle();
+    const findRow = () =>
+      supabase
+        .from("messaging_messages")
+        .select("id, status, delivered_at, messaging_conversations!inner(channel_id)")
+        .eq("external_id", externalId)
+        .eq("messaging_conversations.channel_id", channel.id)
+        .maybeSingle();
+
+    let { data: msgRow } = await findRow();
+
+    // O "entregue" costuma chegar ~1 s depois do envio e pode passar na frente do send.message
+    // que cria a linha. Uma segunda tentativa curta cobre essa corrida.
+    if (!msgRow && newStatus !== "sent") {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      ({ data: msgRow } = await findRow());
+    }
 
     if (!msgRow) {
       console.log(`[Evolution] Status update ignored: message ${externalId} not found in channel ${channel.id}`);
       continue;
     }
 
+    const row = msgRow as { id: string; status: string | null; delivered_at: string | null };
+    if ((ORDER[newStatus] ?? -1) <= (ORDER[row.status ?? ""] ?? -1)) continue;
+
+    const now = new Date().toISOString();
     const { error } = await supabase
       .from("messaging_messages")
       .update({
         status: newStatus,
-        ...(newStatus === "delivered" ? { delivered_at: new Date().toISOString() } : {}),
-        ...(newStatus === "read" ? { read_at: new Date().toISOString() } : {}),
+        // "lido" sem "entregue" antes (evento perdido): preenche os dois horarios.
+        ...(newStatus !== "sent" && !row.delivered_at ? { delivered_at: now } : {}),
+        ...(newStatus === "read" ? { read_at: now } : {}),
       })
-      .eq("id", (msgRow as { id: string }).id);
+      .eq("id", row.id);
 
     if (error) {
       console.error(`[Evolution] Error updating status for ${externalId}:`, error);
