@@ -364,7 +364,11 @@ Deno.serve(async (req) => {
     .select("id, organization_id, business_unit_id, channel_type, external_identifier, status, credentials")
     .eq("id", channelId)
     .eq("provider", "zernio")
-    .in("status", ["connected", "active"])
+    // ARK (19/12/2026): sem trava de status. Com `.in("status", ["connected","active"])`, um canal
+    // que o painel marcasse como desconectado/erro passava a responder "Canal nao encontrado" e
+    // TODO direct e comentario era descartado sem deixar rastro (o mesmo defeito que a funcao da
+    // Evolution tinha ate 02/11). Canal excluido continua fora.
+    .is("deleted_at", null)
     .maybeSingle();
 
   if (channelErr) {
@@ -422,7 +426,7 @@ Deno.serve(async (req) => {
       .select("id, organization_id, business_unit_id, channel_type, external_identifier, status, credentials")
       .eq("organization_id", urlChannel.organization_id)
       .eq("provider", "zernio")
-      .in("status", ["connected", "active"])
+      .is("deleted_at", null)
       .eq("credentials->>accountId", eventAccountId)
       .maybeSingle();
     if (sibling) channel = sibling;

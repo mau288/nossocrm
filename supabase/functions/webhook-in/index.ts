@@ -128,13 +128,35 @@ function toNullableString(v: unknown) {
   return s ? s : null;
 }
 
+// ARK (19/12/2026): formulario/planilha manda telefone como NUMERO (11999998888 sem aspas).
+// Antes `payload.phone.trim()` estourava e o lead voltava 500 — perdido. Agora texto ou numero.
+function toText(v: unknown) {
+  if (typeof v === "string") {
+    const s = v.trim();
+    return s ? s : null;
+  }
+  if (typeof v === "number" && Number.isFinite(v)) return String(v);
+  return null;
+}
+
 function toNullableNumber(v: unknown) {
   if (typeof v === "number" && Number.isFinite(v)) return v;
   if (typeof v === "string") {
     const trimmed = v.trim();
     if (!trimmed) return null;
-    // aceita "1.234,56" e "1234.56"
-    const normalized = trimmed.replace(/\./g, "").replace(",", ".");
+    // ARK (19/12/2026): antes TODO ponto era tirado — "1234.56" virava 123456 (valor 100x maior).
+    // Regra: com virgula = formato brasileiro ("1.234,56"); sem virgula, ponto so e milhar quando
+    // os grupos tem 3 digitos ("1.234", "50.000"); no resto e decimal ("1234.56", "97.5").
+    const limpo = trimmed.replace(/[^0-9.,-]/g, "");
+    if (!limpo || !/[0-9]/.test(limpo)) return null;
+    let normalized: string;
+    if (limpo.includes(",")) {
+      normalized = limpo.replace(/\./g, "").replace(",", ".");
+    } else if (/^-?\d{1,3}(\.\d{3})+$/.test(limpo)) {
+      normalized = limpo.replace(/\./g, "");
+    } else {
+      normalized = limpo;
+    }
     const n = Number(normalized);
     return Number.isFinite(n) ? n : null;
   }
@@ -222,9 +244,9 @@ Deno.serve(async (req) => {
   }
 
   const leadName = getContactName(payload);
-  const leadEmail = payload.email?.trim()?.toLowerCase() || null;
-  const leadPhone = normalizePhone(payload.phone || undefined);
-  const externalEventId = payload.external_event_id?.trim() || null;
+  const leadEmail = toText(payload.email)?.toLowerCase() || null;
+  const leadPhone = normalizePhone(toText(payload.phone) || undefined);
+  const externalEventId = toText(payload.external_event_id);
   const companyName = getCompanyName(payload);
   const dealTitleFromPayload = getDealTitle(payload);
   const dealValue = getDealValue(payload);
@@ -363,7 +385,7 @@ Deno.serve(async (req) => {
   if (contactId) {
     const { data: existingDeal, error: findDealErr } = await supabase
       .from("deals")
-      .select("id, stage_id, is_won, is_lost")
+      .select("id, stage_id, is_won, is_lost, custom_fields")
       .eq("organization_id", source.organization_id)
       .eq("board_id", source.entry_board_id)
       .eq("contact_id", contactId)
@@ -390,7 +412,14 @@ Deno.serve(async (req) => {
 
       // mantém stage atual (não “puxa” de volta pro stage de entrada)
       // apenas carimba metadados do inbound
+      // ARK (19/12/2026): soma aos campos que o negocio ja tem. Antes o reenvio do lead apagava
+      // tudo que o vendedor tinha preenchido em custom_fields.
+      const camposAtuais =
+        existingDeal.custom_fields && typeof existingDeal.custom_fields === "object" && !Array.isArray(existingDeal.custom_fields)
+          ? (existingDeal.custom_fields as Record<string, unknown>)
+          : {};
       updates.custom_fields = {
+        ...camposAtuais,
         inbound_source_id: source.id,
         inbound_external_event_id: externalEventId,
         inbound_company_name: companyName,
