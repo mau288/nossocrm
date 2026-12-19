@@ -12,6 +12,7 @@ import { useBoards } from '@/lib/query/hooks';
 import { useAuth } from '@/context/AuthContext';
 import { GestaoPanel } from './gestao/GestaoPanel';
 import { parseAlvoBr } from '@/lib/boards/goal-progress';
+import { formatBRLCurto } from '@/lib/utils/moeda';
 
 // ARK Onda 3: Relatorios ganha duas visoes — Vendas (a de sempre) e Gestao (painel do gestor).
 type ReportsView = 'vendas' | 'gestao';
@@ -120,15 +121,13 @@ const ReportsPage: React.FC = () => {
   const formatGoalValue = useCallback((value: number) => {
     switch (goalType) {
       case 'currency':
-        if (value >= 1000000) return `$${(value / 1000000).toFixed(1)}M`;
-        if (value >= 1000) return `$${(value / 1000).toFixed(0)}k`;
-        return `$${value.toLocaleString()}`;
+        return formatBRLCurto(value);
       case 'number':
         return value.toFixed(0);
       case 'percentage':
         return `${value.toFixed(1)}%`;
       default:
-        return value.toLocaleString();
+        return value.toLocaleString('pt-BR');
     }
   }, [goalType]);
 
@@ -159,11 +158,7 @@ const ReportsPage: React.FC = () => {
   }, [wonDeals]);
 
   // Formatador de moeda
-  const formatCurrency = useCallback((value: number) => {
-    if (value >= 1000000) return `$${(value / 1000000).toFixed(1)}M`;
-    if (value >= 1000) return `$${(value / 1000).toFixed(0)}k`;
-    return `$${value.toLocaleString()}`;
-  }, []);
+  const formatCurrency = useCallback((value: number) => formatBRLCurto(value), []);
 
   const generatedBy = useMemo(() => {
     if (profile?.first_name && profile?.last_name) return `${profile.first_name} ${profile.last_name}`;

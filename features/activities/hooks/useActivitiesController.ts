@@ -12,6 +12,7 @@ import {
 import { useDeals } from '@/lib/query/hooks/useDealsQuery';
 import { useContacts, useCompanies } from '@/lib/query/hooks/useContactsQuery';
 import { useRealtimeSync } from '@/lib/realtime/useRealtimeSync';
+import { ymdLocal } from '@/lib/utils/dataLocal';
 
 /**
  * Hook React `useActivitiesController` que encapsula uma lógica reutilizável.
@@ -62,7 +63,7 @@ export const useActivitiesController = () => {
   const [formData, setFormData] = useState({
     title: '',
     type: 'CALL' as Activity['type'],
-    date: new Date().toISOString().split('T')[0],
+    date: ymdLocal(),
     time: '09:00',
     description: '',
     dealId: '',
@@ -116,7 +117,7 @@ export const useActivitiesController = () => {
     setFormData({
       title: '',
       type: 'CALL',
-      date: new Date().toISOString().split('T')[0],
+      date: ymdLocal(),
       time: '09:00',
       description: '',
       dealId: '',
@@ -130,7 +131,9 @@ export const useActivitiesController = () => {
     setFormData({
       title: activity.title,
       type: activity.type,
-      date: date.toISOString().split('T')[0],
+      // ARK (vistoria 19/12, rodada 3): a data saia em UTC e a hora em horario local. Atividade
+      // das 21h em diante abria no dia seguinte e, ao salvar, ANDAVA um dia a cada edicao.
+      date: ymdLocal(date),
       time: date.toTimeString().slice(0, 5),
       description: activity.description || '',
       dealId: activity.dealId,
@@ -175,7 +178,13 @@ export const useActivitiesController = () => {
     const selectedDeal = formData.dealId ? dealsById.get(formData.dealId) : undefined;
     const selectedContact = selectedDeal?.contactId ? contactsById.get(selectedDeal.contactId) : undefined;
     const clientCompanyId = selectedDeal?.clientCompanyId || selectedContact?.clientCompanyId || undefined;
-    const participantContactIds = selectedContact?.id ? [selectedContact.id] : [];
+    // ARK (vistoria 19/12, rodada 3): o contato vinha de um mapa com so os 1.000 contatos mais
+    // novos. Negocio de contato mais antigo => atividade criada sem contato, e na EDICAO o vinculo
+    // existente era apagado. O id do contato ja esta no negocio; e na edicao, se o negocio nao
+    // mudou, o vinculo nao e tocado.
+    const contactIdDoNegocio = selectedDeal?.contactId || selectedContact?.id || '';
+    const participantContactIds = contactIdDoNegocio ? [contactIdDoNegocio] : [];
+    const negocioMudou = editingActivity ? (editingActivity.dealId || '') !== (formData.dealId || '') : true;
 
     if (editingActivity) {
       updateActivityMutation.mutate(
@@ -187,9 +196,9 @@ export const useActivitiesController = () => {
             description: formData.description,
             date: date.toISOString(),
             dealId: formData.dealId || '',
-            contactId: selectedContact?.id || '',
-            clientCompanyId,
-            participantContactIds,
+            ...(negocioMudou
+              ? { contactId: contactIdDoNegocio, clientCompanyId, participantContactIds }
+              : {}),
           },
         },
         {
@@ -208,7 +217,7 @@ export const useActivitiesController = () => {
             description: formData.description,
             date: date.toISOString(),
             dealId: formData.dealId || '',
-            contactId: selectedContact?.id || '',
+            contactId: contactIdDoNegocio,
             clientCompanyId,
             participantContactIds,
             dealTitle: selectedDeal?.title || '',

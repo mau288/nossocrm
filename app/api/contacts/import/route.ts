@@ -423,9 +423,20 @@ export async function POST(req: Request) {
         const id = existingIds[0];
         // tags: nunca apaga as que o contato ja tinha
         const mergedTags = unionTags(existingTagsById.get(id), globalTags, p.data.tags);
+        // ARK (vistoria 19/12, rodada 3): o update mandava a linha inteira. Planilha so com nome e
+        // e-mail APAGAVA telefone, cargo, empresa e notas de quem ja existia e devolvia a pessoa
+        // para LEAD/ACTIVE (mesmo sendo cliente). Agora so entra a coluna que veio preenchida.
+        const patch: Record<string, unknown> = { updated_at: base.updated_at, tags: mergedTags };
+        if (p.data.name) patch.name = p.data.name;
+        if (phoneE164) patch.phone = phoneE164;
+        if (p.data.role) patch.role = p.data.role;
+        if (companyId) patch.client_company_id = companyId;
+        if (p.data.notes) patch.notes = p.data.notes;
+        if (p.data.status) patch.status = p.data.status;
+        if (p.data.stage) patch.stage = p.data.stage;
         const { error: updateError } = await supabase
           .from('contacts')
-          .update({ ...base, tags: mergedTags })
+          .update(patch)
           .eq('id', id);
 
         if (updateError) {

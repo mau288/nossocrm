@@ -360,22 +360,32 @@ export const useDashboardMetrics = (period: PeriodFilter = 'this_month', boardId
      * Performance: avoid O(6*N) by pre-aggregating revenue by month once.
      * (Previously: for each month, `wonDeals.reduce(...)`.)
      */
+    // ARK (vistoria 19/12, rodada 3): tres defeitos corrigidos aqui.
+    // (1) O grafico "ultimos 6 meses" usava so os negocios CRIADOS no periodo do filtro: com
+    //     "Este mes" os cinco meses anteriores saiam zerados. Agora usa todos os ganhos do funil.
+    // (2) O mes era o da ultima edicao (updated_at): corrigir uma tag mudava o negocio de barra.
+    //     Agora e o mes do fechamento (closed_at), com updated_at so de reserva.
+    // (3) `setMonth` a partir de um dia 31 pulava meses de 30 dias e repetia o seguinte
+    //     (em 31/12: "jul, ago, out, out, dez, dez"). Agora parte sempre do dia 1.
     const revenueByMonthKey = new Map<string, number>();
-    for (const deal of wonDeals) {
-      if (!deal.updatedAt) continue;
-      const dt = new Date(deal.updatedAt);
+    for (const deal of allDeals) {
+      if (!deal.isWon) continue;
+      if (boardId && deal.boardId !== boardId) continue;
+      const quando = deal.closedAt ?? deal.updatedAt;
+      if (!quando) continue;
+      const dt = new Date(quando);
+      if (Number.isNaN(dt.getTime())) continue;
       const key = `${dt.getMonth()}-${dt.getFullYear()}`;
       revenueByMonthKey.set(key, (revenueByMonthKey.get(key) ?? 0) + deal.value);
     }
 
-    const last6Months = Array.from({ length: 6 }, (_, i) => {
-      const d = new Date();
-      d.setMonth(d.getMonth() - (5 - i));
-      return d;
-    });
+    const agora = new Date();
+    const last6Months = Array.from({ length: 6 }, (_, i) =>
+      new Date(agora.getFullYear(), agora.getMonth() - (5 - i), 1)
+    );
 
     return last6Months.map(date => {
-      const monthName = date.toLocaleString('default', { month: 'short' });
+      const monthName = date.toLocaleString('pt-BR', { month: 'short' }).replace('.', '');
       const monthKey = `${date.getMonth()}-${date.getFullYear()}`;
       const monthlyRevenue = revenueByMonthKey.get(monthKey) ?? 0;
 
@@ -384,7 +394,7 @@ export const useDashboardMetrics = (period: PeriodFilter = 'this_month', boardId
         revenue: monthlyRevenue
       };
     });
-  }, [wonDeals]);
+  }, [allDeals, boardId]);
 
   // Wallet Health Metrics - snapshot atual (não depende do período selecionado)
   const activeContactsCount = contactStats?.active ?? 0;
@@ -427,7 +437,9 @@ export const useDashboardMetrics = (period: PeriodFilter = 'this_month', boardId
   let slowestDeal = 0;
   for (const d of wonDealsWithDates) {
     const createdTs = Date.parse(d.createdAt);
-    const closedTs = Date.parse(d.updatedAt);
+    // ARK (vistoria 19/12, rodada 3): o ciclo ia ate a ULTIMA EDICAO (updated_at), entao arrumar
+    // o cadastro de um negocio ja ganho aumentava o ciclo. Agora vai ate o fechamento.
+    const closedTs = Date.parse(d.closedAt ?? d.updatedAt);
     const days = Math.floor((closedTs - createdTs) / (1000 * 60 * 60 * 24));
     if (!Number.isFinite(days)) continue;
     salesCycleCount += 1;

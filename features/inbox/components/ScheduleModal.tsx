@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, Phone, Calendar, Clock, CheckCircle } from 'lucide-react';
+import { ymdLocal } from '@/lib/utils/dataLocal';
 
 export type ScheduleType = 'CALL' | 'MEETING' | 'TASK';
 
@@ -92,7 +93,7 @@ export function ScheduleModal({
         } else {
             const tomorrow = new Date();
             tomorrow.setDate(tomorrow.getDate() + 1);
-            setDate(tomorrow.toISOString().split('T')[0]);
+            setDate(ymdLocal(tomorrow));
         }
 
         setTime(typeof initialTime === 'string' && initialTime ? initialTime : '10:00');
@@ -209,7 +210,7 @@ export function ScheduleModal({
                                 type="date"
                                 value={date}
                                 onChange={(e) => setDate(e.target.value)}
-                                min={new Date().toISOString().split('T')[0]}
+                                min={ymdLocal()}
                                 className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-primary-500"
                             />
                         </div>
@@ -230,7 +231,7 @@ export function ScheduleModal({
                             const d = new Date();
                             if (idx === 1) d.setDate(d.getDate() + 1);
                             if (idx === 2) d.setDate(d.getDate() + 7);
-                            const dateStr = d.toISOString().split('T')[0];
+                            const dateStr = ymdLocal(d);
                             return (
                                 <button
                                     key={label}

@@ -66,6 +66,8 @@ import { ActivityRow } from '@/features/activities/components/ActivityRow';
 import { formatPriorityPtBr } from '@/lib/utils/priority';
 import { BriefingDrawer } from '@/features/deals/components/BriefingDrawer';
 import { AIExtractedFields } from '@/features/deals/components/AIExtractedFields';
+import { formatBRL } from '@/lib/utils/moeda';
+import { parseAlvoBr } from '@/lib/boards/goal-progress';
 
 interface DealDetailModalProps {
   dealId: string | null;
@@ -425,11 +427,18 @@ export const DealDetailModal: React.FC<DealDetailModalProps> = ({ dealId, isOpen
     }
   };
 
+  // ARK (vistoria 19/12, rodada 3): o campo era numerico e lia "1.500" como 1,5. Agora aceita o
+  // jeito brasileiro ("1.500", "1.500,50", "1500") com o mesmo leitor do alvo da meta. Campo
+  // vazio fecha a edicao sem mudar nada; "0" grava zero.
   const saveValue = () => {
-    if (editValue) {
-      updateDeal(deal.id, { value: Number(editValue) });
+    const texto = editValue.trim();
+    if (!texto) {
       setIsEditingValue(false);
+      return;
     }
+    const novo = parseAlvoBr(texto);
+    if (novo !== deal.value) updateDeal(deal.id, { value: novo });
+    setIsEditingValue(false);
   };
 
   const updateCustomField = (key: string, value: string | number | boolean) => {
@@ -491,10 +500,12 @@ export const DealDetailModal: React.FC<DealDetailModalProps> = ({ dealId, isOpen
 
                 {isEditingValue ? (
                   <div className="flex gap-2 items-center">
-                    <span className="text-lg font-mono font-bold text-slate-500">$</span>
+                    <span className="text-lg font-mono font-bold text-slate-500">R$</span>
                     <input
                       autoFocus
-                      type="number"
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="1.500,00"
                       className="text-lg font-mono font-bold text-primary-600 dark:text-primary-400 bg-white dark:bg-black/20 border border-slate-300 dark:border-slate-600 rounded px-2 py-1 w-32 outline-none focus:ring-2 focus:ring-primary-500"
                       value={editValue}
                       onChange={e => setEditValue(e.target.value)}
@@ -508,13 +519,13 @@ export const DealDetailModal: React.FC<DealDetailModalProps> = ({ dealId, isOpen
                 ) : (
                   <p
                     onClick={() => {
-                      setEditValue(deal.value.toString());
+                      setEditValue(String(deal.value).replace('.', ','));
                       setIsEditingValue(true);
                     }}
                     className="text-lg text-primary-600 dark:text-primary-400 font-mono font-bold cursor-pointer hover:underline decoration-dashed underline-offset-4 flex items-center gap-2 group"
                     title="Clique para editar valor"
                   >
-                    ${deal.value.toLocaleString()}
+                    {formatBRL(deal.value)}
                     <Pencil size={14} className="opacity-0 group-hover:opacity-50 text-slate-400" />
                   </p>
                 )}
@@ -1094,10 +1105,10 @@ export const DealDetailModal: React.FC<DealDetailModalProps> = ({ dealId, isOpen
                                   {item.quantity}
                                 </td>
                                 <td className="px-4 py-3 text-right text-slate-600 dark:text-slate-300">
-                                  ${item.price.toLocaleString()}
+                                  {formatBRL(item.price)}
                                 </td>
                                 <td className="px-4 py-3 text-right font-bold text-slate-900 dark:text-white">
-                                  ${(item.price * item.quantity).toLocaleString()}
+                                  {formatBRL(item.price * item.quantity)}
                                 </td>
                                 <td className="px-4 py-3 text-center">
                                   <button
@@ -1120,7 +1131,7 @@ export const DealDetailModal: React.FC<DealDetailModalProps> = ({ dealId, isOpen
                               Total do Pedido
                             </td>
                             <td className="px-4 py-3 text-right font-bold text-primary-600 dark:text-primary-400 text-lg">
-                              ${deal.value.toLocaleString()}
+                              {formatBRL(deal.value)}
                             </td>
                             <td></td>
                           </tr>

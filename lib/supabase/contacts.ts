@@ -17,6 +17,7 @@ import { Contact, CRMCompany, OrganizationId, PaginationState, PaginatedResponse
 import { sanitizeUUID, sanitizeText, sanitizeNumber } from './utils';
 import { normalizePhoneE164, normalizeSocialUsername } from '@/lib/phone';
 import { sanitizePostgrestValue } from '@/lib/utils/sanitize';
+import { inicioDoDiaLocal, fimDoDiaLocal } from '@/lib/utils/dataLocal';
 
 async function getCurrentOrganizationId(): Promise<string | null> {
   if (!supabase) return null;
@@ -446,11 +447,13 @@ export const contactsService = {
         }
 
         // T011: Date range filters
+        // ARK (vistoria 19/12, rodada 3): a data ia crua ("2026-12-19" = meia-noite UTC = 18/12 as
+        // 21h daqui). "Ate 19/12" deixava de fora todo mundo que entrou no dia 19.
         if (filters.dateStart) {
-          query = query.gte('created_at', filters.dateStart);
+          query = query.gte('created_at', inicioDoDiaLocal(filters.dateStart).toISOString());
         }
         if (filters.dateEnd) {
-          query = query.lte('created_at', filters.dateEnd);
+          query = query.lte('created_at', fimDoDiaLocal(filters.dateEnd).toISOString());
         }
 
         // Client company filter
@@ -526,13 +529,17 @@ export const contactsService = {
       if (identityError) return { data: null, error: identityError };
       const contactId = (identity as { contact_id?: string } | null)?.contact_id;
       if (!contactId) return { data: null, error: new Error('Contato não criado') };
+      // ARK (vistoria 19/12, rodada 3): quando a porta de identidade REAPROVEITA um contato
+      // (mesmo telefone ou e-mail), o padrao LEAD/ACTIVE do formulario rebaixava quem ja era
+      // cliente. Etapa e status padrao so valem para contato criado agora.
+      const foiCriado = (identity as { created?: boolean } | null)?.created !== false;
 
       const extras: Record<string, unknown> = {
         role: sanitizeText(contact.role),
         client_company_id: sanitizeUUID(contact.clientCompanyId || contact.companyId),
         notes: sanitizeText(contact.notes),
-        status: contact.status || 'ACTIVE',
-        stage: contact.stage || 'LEAD',
+        status: foiCriado ? (contact.status || 'ACTIVE') : undefined,
+        stage: foiCriado ? (contact.stage || 'LEAD') : undefined,
         birth_date: sanitizeText(contact.birthDate),
         last_interaction: sanitizeText(contact.lastInteraction),
         last_purchase_date: sanitizeText(contact.lastPurchaseDate),

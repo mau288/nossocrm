@@ -1,5 +1,6 @@
 import { PeriodFilter, periodLabel as periodLabelOf } from '@/features/dashboard/hooks/useDashboardMetrics';
 import { Deal } from '@/types';
+import { formatBRLCurto } from '@/lib/utils/moeda';
 
 interface ReportData {
     pipelineValue: number;
@@ -58,11 +59,8 @@ export const generateReportPDF = async (data: ReportData, period: PeriodFilter, 
     const contentWidth = pageWidth - margin * 2;
 
     // Helpers
-    const formatCurrency = (value: number) => {
-        if (value >= 1000000) return `$${(value / 1000000).toFixed(1)}M`;
-        if (value >= 1000) return `$${(value / 1000).toFixed(0)}k`;
-        return `$${value.toLocaleString('en-US')}`;
-    };
+    // ARK (vistoria 19/12, rodada 3): reais, com uma casa na versao curta (igual a tela).
+    const formatCurrency = (value: number) => formatBRLCurto(value);
 
     // Current date/time
     const now = new Date();

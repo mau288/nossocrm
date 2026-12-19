@@ -19,6 +19,7 @@ import { useDashboardMetrics, PeriodFilter, comparisonLabel } from './hooks/useD
 import { PeriodFilterSelect } from '@/components/filters/PeriodFilterSelect';
 import { LazyFunnelChart, ChartWrapper } from '@/components/charts';
 import { SkeletonStatCard } from '@/components/ui/Skeleton';
+import { formatBRL } from '@/lib/utils/moeda';
 
 
 /**
@@ -150,7 +151,7 @@ const DashboardPage: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 shrink-0">
           <StatCard
             title="Pipeline Total"
-            value={`$${pipelineValue.toLocaleString()}`}
+            value={formatBRL(pipelineValue)}
             subtext={pipelineChangeInfo.text}
             subtextPositive={pipelineChangeInfo.isPositive}
             icon={DollarSign}
@@ -160,7 +161,9 @@ const DashboardPage: React.FC = () => {
           />
           <StatCard
             title="Negócios Ativos"
-            value={`${deals.length - wonDeals.length}`}
+            // ARK (vistoria 19/12, rodada 3): o cartao contava os PERDIDOS como ativos
+            // (criados menos ganhos). Agora e a mesma populacao da variacao exibida embaixo.
+            value={`${deals.filter(d => !d.isWon && !d.isLost).length}`}
             subtext={dealsChangeInfo.text}
             subtextPositive={dealsChangeInfo.isPositive}
             icon={Users}
@@ -180,7 +183,7 @@ const DashboardPage: React.FC = () => {
           />
           <StatCard
             title="Receita (Ganha)"
-            value={`$${wonRevenue.toLocaleString()}`}
+            value={formatBRL(wonRevenue)}
             subtext={revenueChangeInfo.text}
             subtextPositive={revenueChangeInfo.isPositive}
             icon={TrendingUp}
@@ -268,7 +271,7 @@ const DashboardPage: React.FC = () => {
               Sem mudança de estágio há +10 dias.
             </p>
             <p className="text-xs text-slate-400 mt-1">
-              ${stagnantDealsValue.toLocaleString()} em risco
+              {formatBRL(stagnantDealsValue)} em risco
             </p>
           </div>
 
