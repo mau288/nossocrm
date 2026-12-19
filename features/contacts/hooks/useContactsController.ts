@@ -146,6 +146,14 @@ export const useContactsController = () => {
   // Selection State
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
+  // ARK (19/12/2026): a selecao sobrevivia a troca de pagina, filtro, busca e ordenacao. Quem
+  // marcava 3 contatos na pagina 1, ia para a 2 e clicava "Excluir selecionados" apagava tambem
+  // os 3 que nao estava mais vendo (exclusao definitiva, com os negocios junto). Agora mudar
+  // o que esta na tela limpa a selecao.
+  useEffect(() => {
+    setSelectedIds(prev => (prev.size === 0 ? prev : new Set()));
+  }, [pagination.pageIndex, pagination.pageSize, serverFilters, viewMode, sortBy, sortOrder]);
+
   // CRUD State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState<Contact | null>(null);
@@ -312,7 +320,8 @@ export const useContactsController = () => {
 
   const toggleSelectAll = () => {
     const ids = viewMode === 'people' ? filteredContacts.map(c => c.id) : filteredCompanies.map(c => c.id);
-    if (selectedIds.size === ids.length) {
+    // ARK (19/12/2026): compara com os ids da pagina, nao so o tamanho do conjunto.
+    if (ids.length > 0 && ids.every(id => selectedIds.has(id))) {
       setSelectedIds(new Set());
     } else {
       setSelectedIds(new Set(ids));

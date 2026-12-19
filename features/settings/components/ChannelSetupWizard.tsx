@@ -626,6 +626,13 @@ function CredentialsStep({
             ) : (
               <input
                 type={field.type}
+                // ARK (19/12/2026): sem isso o navegador via "campo de texto + campo de senha" e
+                // preenchia com o e-mail e a senha do CRM (foi assim que o canal da Camila nasceu
+                // com o e-mail no lugar da URL do servidor).
+                name={`channel-credential-${field.key}`}
+                autoComplete={field.type === 'password' ? 'new-password' : 'off'}
+                data-lpignore="true"
+                data-1p-ignore="true"
                 value={credentials[field.key] || ''}
                 onChange={(e) => onCredentialsChange(field.key, e.target.value)}
                 placeholder={field.placeholder}
@@ -828,6 +835,7 @@ interface CompleteStepProps {
   channelId: string | null;
   provider: string | null;
   onClose: () => void;
+  webhookAuto?: 'ok' | 'failed' | null;
 }
 
 const WEBHOOK_INSTRUCTIONS: Record<string, { label: string; steps: string[]; docsUrl?: string }> = {
@@ -898,7 +906,7 @@ function getWebhookUrl(provider: string, channelId: string): string {
   return `${supabaseUrl}/functions/v1/${fn}/${channelId}`;
 }
 
-function CompleteStep({ channelName, channelId, provider, onClose }: CompleteStepProps) {
+function CompleteStep({ channelName, channelId, provider, onClose, webhookAuto }: CompleteStepProps) {
   const [copied, setCopied] = React.useState(false);
   const webhookUrl = channelId && provider ? getWebhookUrl(provider, channelId) : null;
   const instructions = provider ? WEBHOOK_INSTRUCTIONS[provider] : null;
@@ -933,12 +941,15 @@ function CompleteStep({ channelName, channelId, provider, onClose }: CompleteSte
             Canal criado!
           </h3>
           <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            <strong>{channelName}</strong> foi adicionado. Agora configure o webhook.
+            <strong>{channelName}</strong> foi adicionado.{' '}
+            {webhookAuto === 'ok'
+              ? 'O webhook já foi configurado na Evolution (5 eventos). Não precisa fazer mais nada.'
+              : 'Agora configure o webhook.'}
           </p>
         </div>
       </div>
 
-      {webhookUrl && instructions && (
+      {webhookUrl && instructions && webhookAuto !== 'ok' && (
         <div className="space-y-4">
           <div className="bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl p-4 space-y-3">
             <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
@@ -1031,6 +1042,9 @@ export function ChannelSetupWizard({
 
   // Created channel (for webhook URL display)
   const [createdChannelId, setCreatedChannelId] = useState<string | null>(null);
+  // ARK (19/12/2026): numero devolvido pelo teste da Evolution e resultado do webhook automatico.
+  const [evolutionPhone, setEvolutionPhone] = useState<string | null>(null);
+  const [webhookAuto, setWebhookAuto] = useState<'ok' | 'failed' | null>(null);
 
   // Test state
   const [isTestingConnection, setIsTestingConnection] = useState(false);
@@ -1055,6 +1069,8 @@ export function ChannelSetupWizard({
     setExternalIdentifier('');
     setCredentials({});
     setTestResult(null);
+    setEvolutionPhone(null);
+    setWebhookAuto(null);
     setSelectedBusinessUnitId(initialBusinessUnitId || '');
     onClose();
   };
@@ -1099,6 +1115,47 @@ export function ChannelSetupWizard({
     setIsTestingConnection(true);
     setTestResult(null);
 
+    // ARK (19/12/2026): Evolution = teste de verdade pelo servidor (URL, chave e nome da instancia).
+    // Antes o "teste" abaixo so esperava 2 s e aprovava qualquer coisa preenchida.
+    if (provider === 'evolution') {
+      try {
+        const res = await fetch('/api/messaging/channels/evolution-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            serverUrl: credentials.serverUrl,
+            apiKey: credentials.apiKey,
+            instanceName: credentials.instanceName,
+          }),
+        });
+        const data = (await res.json().catch(() => null)) as
+          | { ok?: boolean; state?: string; phone?: string; error?: string }
+          | null;
+        if (!res.ok || !data?.ok) {
+          setEvolutionPhone(null);
+          setTestResult({
+            success: false,
+            message: data?.error || 'Não foi possível testar a conexão com a Evolution.',
+          });
+        } else {
+          setEvolutionPhone(data.phone ?? null);
+          const numero = data.phone ? ` Número: +${data.phone}.` : '';
+          setTestResult({
+            success: true,
+            message:
+              data.state === 'open'
+                ? `Instância encontrada e conectada.${numero} Ao salvar, o webhook é configurado sozinho.`
+                : `Instância encontrada, mas o WhatsApp dela está desconectado (${data.state}). Dá para salvar; conecte o chip na Evolution depois.`,
+          });
+        }
+      } catch {
+        setTestResult({ success: false, message: 'Erro ao testar conexão.' });
+      } finally {
+        setIsTestingConnection(false);
+      }
+      return;
+    }
+
     try {
       // Simulate API call - in production, this would call the provider's test endpoint
       await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -1136,11 +1193,20 @@ export function ChannelSetupWizard({
         identifier = credentials.phoneNumberId || 'pending';
       }
       if (!identifier && provider === 'evolution') {
-        identifier = credentials.instanceName || 'pending';
+        // ARK (19/12/2026): o identificador do canal e o NUMERO (vem do teste), nao o nome da instancia.
+        identifier = evolutionPhone || credentials.instanceName || 'pending';
       }
 
       // Move verifyToken from credentials to settings (it's not a secret)
-      const { verifyToken, ...secretCredentials } = credentials;
+      const { verifyToken, ...rawCredentials } = credentials;
+      // ARK (19/12/2026): espaco sobrando no fim do nome da instancia quebrava todo envio.
+      const secretCredentials: Record<string, string> = {};
+      for (const [k, v] of Object.entries(rawCredentials)) {
+        secretCredentials[k] = typeof v === 'string' ? v.trim() : v;
+      }
+      if (provider === 'evolution' && secretCredentials.serverUrl) {
+        secretCredentials.serverUrl = secretCredentials.serverUrl.replace(/\/+$/, '');
+      }
 
       const input: CreateChannelInput = {
         businessUnitId: selectedBusinessUnitId,
@@ -1155,6 +1221,31 @@ export function ChannelSetupWizard({
       const created = await createMutation.mutateAsync(input);
 
       setCreatedChannelId(created.id);
+
+      // ARK (19/12/2026): Evolution — aponta o webhook da instancia para o CRM (5 eventos) e acerta
+      // o status. Antes isso ficava para "configure na mao" e o chip nascia mudo.
+      if (provider === 'evolution') {
+        try {
+          const res = await fetch(`/api/messaging/channels/${created.id}/evolution-setup`, { method: 'POST' });
+          const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+          if (res.ok && data?.ok) {
+            setWebhookAuto('ok');
+            addToast('Canal criado e webhook configurado na Evolution.', 'success');
+          } else {
+            setWebhookAuto('failed');
+            addToast(
+              `Canal criado, mas o webhook não foi configurado: ${data?.error || 'erro desconhecido'}`,
+              'error'
+            );
+          }
+        } catch {
+          setWebhookAuto('failed');
+          addToast('Canal criado, mas o webhook não foi configurado. Configure na Evolution.', 'error');
+        }
+        setStep('complete');
+        return;
+      }
+
       setStep('complete');
       addToast('Canal criado com sucesso!', 'success');
     } catch (error) {
@@ -1272,7 +1363,7 @@ export function ChannelSetupWizard({
       )}
 
       {step === 'complete' && (
-        <CompleteStep channelName={channelName} channelId={createdChannelId} provider={provider} onClose={handleClose} />
+        <CompleteStep channelName={channelName} channelId={createdChannelId} provider={provider} onClose={handleClose} webhookAuto={webhookAuto} />
       )}
     </Modal>
   );

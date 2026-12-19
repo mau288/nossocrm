@@ -11,6 +11,7 @@ import { generateReportPDF } from './utils/generateReportPDF';
 import { useBoards } from '@/lib/query/hooks';
 import { useAuth } from '@/context/AuthContext';
 import { GestaoPanel } from './gestao/GestaoPanel';
+import { parseAlvoBr } from '@/lib/boards/goal-progress';
 
 // ARK Onda 3: Relatorios ganha duas visoes — Vendas (a de sempre) e Gestao (painel do gestor).
 type ReportsView = 'vendas' | 'gestao';
@@ -88,7 +89,7 @@ const ReportsPage: React.FC = () => {
   // Extrair meta do board selecionado
   const boardGoal = selectedBoard?.goal;
   const goalType = boardGoal?.type || 'currency';
-  const goalTarget = parseFloat(boardGoal?.targetValue || '0') || 0;
+  const goalTarget = parseAlvoBr(boardGoal?.targetValue);
   const goalKpi = boardGoal?.kpi || 'Receita';
   const hasGoal = goalTarget > 0;
 

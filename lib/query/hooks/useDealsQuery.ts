@@ -605,7 +605,9 @@ export const useCreateDealWithContact = () => {
       let finalContactId = deal.contactId;
 
       // Create company if name provided
-      if (relatedData?.companyName) {
+      // ARK (19/12/2026): o modal manda companyId E companyName quando a empresa ja existe;
+      // sem o teste abaixo cada "Novo negocio" criava outra empresa com o mesmo nome.
+      if (!finalCompanyId && relatedData?.companyName) {
         const { data: company, error: companyError } = await companiesService.create({ name: relatedData.companyName });
         if (companyError) throw companyError;
         if (company) finalCompanyId = company.id;

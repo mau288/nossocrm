@@ -16,6 +16,7 @@ import { supabase } from './client';
 import { Contact, CRMCompany, OrganizationId, PaginationState, PaginatedResponse, ContactsServerFilters } from '@/types';
 import { sanitizeUUID, sanitizeText, sanitizeNumber } from './utils';
 import { normalizePhoneE164, normalizeSocialUsername } from '@/lib/phone';
+import { sanitizePostgrestValue } from '@/lib/utils/sanitize';
 
 async function getCurrentOrganizationId(): Promise<string | null> {
   if (!supabase) return null;
@@ -393,8 +394,24 @@ export const contactsService = {
       if (filters) {
         // T007: Search filter (name OR email)
         if (filters.search && filters.search.trim()) {
-          const searchTerm = filters.search.trim();
-          query = query.or(`name.ilike.%${searchTerm}%,email.ilike.%${searchTerm}%`);
+          // ARK (19/12/2026): o termo entrava cru no .or() — "Silva, Ana" ou "(16) 9" quebravam
+          // o filtro do PostgREST e a lista voltava com erro. E a busca nao olhava telefone nem @.
+          const searchTerm = sanitizePostgrestValue(filters.search.trim());
+          const digits = searchTerm.replace(/\D/g, '');
+          const handle = searchTerm.replace(/^@/, '');
+          const conditions = [
+            `name.ilike.%${searchTerm}%`,
+            `email.ilike.%${searchTerm}%`,
+          ];
+          if (handle) {
+            conditions.push(`instagram_username.ilike.%${handle}%`, `tiktok_username.ilike.%${handle}%`);
+          }
+          // telefone: so quando o termo e essencialmente numero (>= 4 digitos), como na busca de conversas
+          if (digits.length >= 4 && /^[\d\s+\-.]+$/.test(searchTerm)) {
+            conditions.push(`phone.ilike.%${digits}%`);
+            if (digits.length >= 10) conditions.push(`phone.ilike.%${digits.slice(-8)}%`);
+          }
+          if (searchTerm) query = query.or(conditions.join(','));
         }
 
         // T008: Stage filter
@@ -436,6 +453,9 @@ export const contactsService = {
 
       const { data, count, error } = await query
         .order(sortColumn, { ascending: sortAscending })
+        // ARK (19/12/2026): desempate por id (lotes importados tem o mesmo created_at; sem isso
+        // um contato podia aparecer em duas paginas e outro em nenhuma).
+        .order('id', { ascending: true })
         .range(from, to);
 
       if (error) return { data: null, error };
