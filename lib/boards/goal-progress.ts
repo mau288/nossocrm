@@ -59,10 +59,32 @@ export function calcularProgressoMeta(goal: BoardGoal | undefined, deals: Deal[]
   return { value: wonCount, display: wonCount.toString(), wonCount, wonValue, lostCount };
 }
 
-export function alvoNumerico(goal: BoardGoal | undefined): number {
-  if (!goal?.targetValue) return 0;
-  const n = parseFloat(goal.targetValue.replace(/[^0-9.]/g, ''));
+/**
+ * ARK (19/12/2026): le o alvo da meta do jeito que se escreve no Brasil.
+ * Antes: tirava tudo que nao fosse digito ou ponto e dava parseFloat — "50.000" virava 50,
+ * "R$ 50.000,00" virava 50 e "50000,50" virava 5000050.
+ *   "135" -> 135 · "50.000" -> 50000 · "R$ 50.000,00" -> 50000 · "1.500,50" -> 1500.5 · "12.5" -> 12.5
+ */
+export function parseAlvoBr(texto: string | null | undefined): number {
+  if (!texto) return 0;
+  const limpo = String(texto).replace(/[^0-9.,]/g, '');
+  if (!limpo) return 0;
+  let normalizado: string;
+  if (limpo.includes(',')) {
+    // virgula = decimal; ponto = milhar
+    normalizado = limpo.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(limpo)) {
+    // so pontos, em grupos de 3: milhar ("50.000", "1.250.000")
+    normalizado = limpo.replace(/\./g, '');
+  } else {
+    normalizado = limpo;
+  }
+  const n = parseFloat(normalizado);
   return Number.isFinite(n) ? n : 0;
+}
+
+export function alvoNumerico(goal: BoardGoal | undefined): number {
+  return parseAlvoBr(goal?.targetValue);
 }
 
 export function percentualDaMeta(valor: number, alvo: number): number {

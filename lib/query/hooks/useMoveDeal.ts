@@ -286,6 +286,10 @@ export const useMoveDeal = () => {
               lastStageChangeDate: new Date().toISOString(),
               isWon: isWon ?? d.isWon,
               isLost: isLost ?? d.isLost,
+              // ARK (19/12/2026): o banco grava closed_at ao ganhar/perder e zera ao reabrir, mas o
+              // cache ficava sem a data — o ganho recem-marcado nao entrava na meta com periodo
+              // (que filtra por closedAt) ate recarregar a pagina.
+              closedAt: (isWon || isLost) ? new Date().toISOString() : undefined,
               updatedAt: new Date().toISOString(),
             };
             // #region agent log
@@ -314,6 +318,7 @@ export const useMoveDeal = () => {
           lastStageChangeDate: new Date().toISOString(),
           isWon: isWon ?? old.isWon,
           isLost: isLost ?? old.isLost,
+          closedAt: (isWon || isLost) ? new Date().toISOString() : undefined,
           updatedAt: new Date().toISOString(),
         };
       });
@@ -344,6 +349,12 @@ export const useMoveDeal = () => {
       }
       // #endregion
       // Let Realtime handle synchronization - it will invalidate when the UPDATE event arrives
+      //
+      // ARK (19/12/2026): isso vale para os caches por funil (['deals','list','view',...]).
+      // Ja a Visao Geral, o Historico de metas e Atividades leem o cache geral ['deals','list']
+      // (useDeals), que ninguem atualizava: quem marcava ganho no Kanban e abria a Visao Geral
+      // em menos de 2 min via o numero antigo. `exact` para nao tocar nos caches por funil.
+      queryClient.invalidateQueries({ queryKey: queryKeys.deals.lists(), exact: true });
     },
   });
 };

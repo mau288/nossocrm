@@ -16,7 +16,7 @@ import { useUpdateBoard } from '@/lib/query/hooks/useBoardsQuery';
 import { useDealsByBoard } from '@/lib/query/hooks/useDealsQuery';
 import { useUIState } from '@/store/uiState';
 import { useBoardGoalHistory, useArchiveBoardGoal } from '@/lib/query/hooks/useBoardGoalHistoryQuery';
-import { calcularProgressoMeta, formatPeriodo } from '@/lib/boards/goal-progress';
+import { calcularProgressoMeta, formatPeriodo, parseAlvoBr } from '@/lib/boards/goal-progress';
 
 interface BoardStrategyHeaderProps {
   board: Board;
@@ -51,10 +51,8 @@ export const BoardStrategyHeader: React.FC<BoardStrategyHeaderProps> = ({ board 
   const targetValueNumber = React.useMemo(() => {
     if (!board.goal?.targetValue) return 0;
 
-    // Parse Target
-    const targetStr = board.goal.targetValue.replace(/[^0-9.]/g, '');
-    const target = parseFloat(targetStr);
-    return Number.isFinite(target) ? target : 0;
+    // ARK (19/12/2026): parse no formato brasileiro ("50.000" = 50000), ver parseAlvoBr.
+    return parseAlvoBr(board.goal.targetValue);
   }, [board.goal?.targetValue]);
 
   // Performance: compute progress as a derived value (and keep hooks order stable).
@@ -467,7 +465,7 @@ export const BoardStrategyHeader: React.FC<BoardStrategyHeaderProps> = ({ board 
             {showHistory && goalHistory.length > 0 && (
               <div className="mt-3 pt-3 border-t border-slate-100 dark:border-white/5 grid grid-cols-1 md:grid-cols-2 gap-2">
                 {goalHistory.map(h => {
-                  const alvo = parseFloat((h.targetValue || '0').replace(/[^0-9.]/g, '')) || 0;
+                  const alvo = parseAlvoBr(h.targetValue);
                   const pct = alvo === 0 ? 0 : Math.min(100, Math.round((h.achievedValue / alvo) * 100));
                   return (
                     <div key={h.id} className="rounded-lg bg-slate-50 dark:bg-white/5 px-3 py-2 text-xs">

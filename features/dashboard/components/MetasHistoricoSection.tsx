@@ -13,7 +13,7 @@ import { Target, History } from 'lucide-react';
 import { useBoardGoalHistory } from '@/lib/query/hooks/useBoardGoalHistoryQuery';
 import { useBoards } from '@/lib/query/hooks/useBoardsQuery';
 import { useDeals } from '@/lib/query/hooks/useDealsQuery';
-import { calcularProgressoMeta, alvoNumerico, percentualDaMeta, formatPeriodo } from '@/lib/boards/goal-progress';
+import { calcularProgressoMeta, alvoNumerico, percentualDaMeta, formatPeriodo, parseAlvoBr } from '@/lib/boards/goal-progress';
 
 const dataBR = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '—');
 
@@ -64,7 +64,7 @@ export const MetasHistoricoSection: React.FC = () => {
     });
 
   const anteriores: Linha[] = history.map(h => {
-    const pct = percentualDaMeta(h.achievedValue, parseFloat((h.targetValue || '0').replace(/[^0-9.]/g, '')) || 0);
+    const pct = percentualDaMeta(h.achievedValue, parseAlvoBr(h.targetValue));
     return {
       key: h.id,
       funil: h.boardName,
