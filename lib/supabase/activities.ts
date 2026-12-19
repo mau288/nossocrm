@@ -15,6 +15,7 @@
 import { supabase } from './client';
 import { Activity } from '@/types';
 import { sanitizeUUID } from './utils';
+import { lerEmPaginas } from './paginar';
 import { sortActivitiesSmart } from '@/lib/utils/activitySort';
 
 // ============================================
@@ -132,14 +133,17 @@ export const activitiesService = {
       const sb = supabase;
       if (!sb) return { data: null, error: new Error('Supabase não configurado') };
 
-      const { data, error } = await sb
-        .from('activities')
-        .select(`
+      const { data, error } = await lerEmPaginas<unknown>((de, ate) =>
+        sb
+          .from('activities')
+          .select(`
           *,
           deals:deal_id (title)
         `)
-        .order('date', { ascending: false })
-        .limit(1000); // Safety limit for non-paginated access
+          .order('date', { ascending: false })
+          .order('id', { ascending: true })
+          .range(de, ate)
+      );
 
       if (error) return { data: null, error };
       

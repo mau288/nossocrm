@@ -17,6 +17,7 @@
 import { supabase } from './client';
 import { Deal, DealItem, DealView, OrganizationId } from '@/types';
 import { sanitizeUUID, requireUUID, isValidUUID } from './utils';
+import { lerEmPaginas } from './paginar';
 
 // =============================================================================
 // Organization inference (client-side, RLS-safe)
@@ -308,17 +309,21 @@ export const dealsService = {
       // Elimina N+1: antes carregava TODOS items e filtrava no cliente
       // Agora o Postgres já retorna os items aninhados por deal
       // Safety limit: cap at 1000 deals for non-paginated access
-      let dealsQuery = supabase
-        .from('deals')
-        .select(`
+      const sb = supabase;
+      const { data, error } = await lerEmPaginas<unknown>((de, ate) => {
+        let dealsQuery = sb
+          .from('deals')
+          .select(`
           *,
           deal_items (*),
           ${OWNER_EMBED}
         `);
-      if (options?.signal) dealsQuery = dealsQuery.abortSignal(options.signal);
-      const { data, error } = await dealsQuery
-        .order('created_at', { ascending: false })
-        .limit(1000);
+        if (options?.signal) dealsQuery = dealsQuery.abortSignal(options.signal);
+        return dealsQuery
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(de, ate);
+      });
 
       if (error) return { data: null, error };
 
@@ -346,9 +351,11 @@ export const dealsService = {
       const safeBoardId = sanitizeUUID(boardId);
       if (!safeBoardId) return { data: [], error: null };
 
-      let query = supabase
-        .from('deals')
-        .select(`
+      const sb = supabase;
+      const { data, error } = await lerEmPaginas<unknown>((de, ate) => {
+        let query = sb
+          .from('deals')
+          .select(`
           *,
           deal_items (*),
           ${OWNER_EMBED},
@@ -356,11 +363,13 @@ export const dealsService = {
           company:crm_companies!client_company_id (id, name),
           stage:board_stages!stage_id (id, label, name)
         `)
-        .eq('board_id', safeBoardId);
-      if (options?.signal) query = query.abortSignal(options.signal);
-      const { data, error } = await query
-        .order('created_at', { ascending: false })
-        .limit(1000);
+          .eq('board_id', safeBoardId);
+        if (options?.signal) query = query.abortSignal(options.signal);
+        return query
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(de, ate);
+      });
 
       if (error) return { data: null, error };
 

@@ -117,12 +117,38 @@ export async function POST(
     const router = getChannelRouter();
     const content = message.content as unknown as MessageContent;
 
-    const result = await router.sendMessage(conversation.channel_id, {
-      conversationId: conversation.id,
-      to: conversation.external_contact_id,
-      content,
-      replyToMessageId: message.reply_to_message_id || undefined,
-    });
+    // ARK (vistoria 19/12, rodada 5): tres defeitos desta rota (que nenhuma tela chamava ate agora).
+    // (1) Passava o id INTERNO da mensagem citada num campo que o roteador nem le; a citacao se
+    //     perdia. Agora resolve o id do WhatsApp, como o envio normal faz.
+    // (2) Um erro no envio deixava a mensagem "na fila" para sempre. Agora volta para falha.
+    let replyToExternalId: string | undefined;
+    if (message.reply_to_message_id) {
+      const { data: replyMsg } = await supabase
+        .from('messaging_messages')
+        .select('external_id')
+        .eq('id', message.reply_to_message_id)
+        .eq('conversation_id', conversation.id)
+        .maybeSingle();
+      replyToExternalId = (replyMsg?.external_id as string | null | undefined) ?? undefined;
+    }
+
+    let result: Awaited<ReturnType<typeof router.sendMessage>>;
+    try {
+      result = await router.sendMessage(conversation.channel_id, {
+        conversationId: conversation.id,
+        to: conversation.external_contact_id,
+        content,
+        replyToExternalId,
+      });
+    } catch (sendError) {
+      result = {
+        success: false,
+        error: {
+          code: 'SEND_EXCEPTION',
+          message: sendError instanceof Error ? sendError.message.slice(0, 300) : 'Erro inesperado no envio',
+        },
+      } as Awaited<ReturnType<typeof router.sendMessage>>;
+    }
 
     // Update status based on result
     if (result.success) {

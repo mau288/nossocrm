@@ -409,6 +409,8 @@ export interface ReactionContent {
   type: 'reaction';
   emoji: string;
   messageId: string; // ID of the message being reacted to
+  /** ARK: a mensagem reagida e nossa (enviada) ou do contato (recebida)? Padrao: recebida. */
+  fromMe?: boolean;
 }
 
 // =============================================================================

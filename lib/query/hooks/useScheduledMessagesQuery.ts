@@ -16,7 +16,7 @@ export interface ScheduledMessage {
   contactId: string | null;
   content: string;
   scheduledAt: string;
-  status: 'pending' | 'sent' | 'failed' | 'cancelled';
+  status: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
   sentAt: string | null;
   error: string | null;
   createdAt: string;

@@ -192,6 +192,21 @@ async function timingSafeEqual(a: string, b: string): Promise<boolean> {
  * e cada contato ganhava uma segunda conversa com id inutil. Sem alternativa conhecida, mantem o
  * LID (nao perde mensagem) e avisa no log.
  */
+/**
+ * Celular brasileiro nos dois formatos: +55 DD 9XXXXXXXX e +55 DD XXXXXXXX (sem o nono digito).
+ * Para qualquer outro numero (fixo, estrangeiro, LID) devolve so o proprio numero.
+ */
+function brMobileVariants(phone: string): string[] {
+  const d = phone.replace(/\D/g, "");
+  if (d.length === 13 && d.startsWith("55") && d[4] === "9") {
+    return [phone, `+${d.slice(0, 4)}${d.slice(5)}`];
+  }
+  if (d.length === 12 && d.startsWith("55") && /[6-9]/.test(d[4])) {
+    return [phone, `+${d.slice(0, 4)}9${d.slice(4)}`];
+  }
+  return [phone];
+}
+
 function normalizeRemoteJid(remoteJid: string, altJid?: string): string | null {
   if (!remoteJid) return null;
   if (remoteJid.includes("@lid")) {
@@ -699,7 +714,17 @@ Deno.serve(async (req) => {
     (channel.credentials as Record<string, string>)?.apiKey;
   const providedKey = getApiKeyFromRequest(req);
 
-  if (!webhookSecret || !providedKey || !(await timingSafeEqual(providedKey, webhookSecret))) {
+  // ARK (vistoria 19/12, rodada 5): canal em servidor Evolution diferente do nosso recebe um
+  // segredo PROPRIO (credentials.webhookSecret, gerado pela rota evolution-setup), para o segredo
+  // global nunca ser entregue a um servidor de terceiros. Os canais atuais nao tem esse campo e
+  // seguem autenticando pelo segredo global, exatamente como antes.
+  const channelSecret = (channel.credentials as Record<string, string>)?.webhookSecret;
+  const okGlobal = !!webhookSecret && !!providedKey && (await timingSafeEqual(providedKey, webhookSecret));
+  const okCanal =
+    !okGlobal && typeof channelSecret === "string" && channelSecret.length >= 24 && !!providedKey &&
+    (await timingSafeEqual(providedKey, channelSecret));
+
+  if (!okGlobal && !okCanal) {
     return json(401, { error: "API key inválida" });
   }
 
@@ -916,14 +941,22 @@ async function handleMessagesUpsert(
     : new Date();
 
   // Find existing conversation
-  const { data: existingConv, error: convFindErr } = await supabase
+  // ARK (vistoria 19/12, rodada 5): a busca era pelo numero exato. O WhatsApp entrega o mesmo
+  // celular ora com o nono digito, ora sem; quando vinha no outro formato nascia uma SEGUNDA
+  // conversa do mesmo lead no mesmo chip (20 pares assim em 19/12). Agora procura os dois
+  // formatos: prefere a conversa do numero exato e, se nao houver, usa a do outro formato.
+  const phoneVariants = brMobileVariants(phone);
+  const { data: convCandidates, error: convFindErr } = await supabase
     .from("messaging_conversations")
-    .select("id, contact_id, external_contact_name")
+    .select("id, contact_id, external_contact_name, external_contact_id, last_message_at")
     .eq("channel_id", channel.id)
-    .eq("external_contact_id", phone)
-    .maybeSingle();
+    .in("external_contact_id", phoneVariants)
+    .order("last_message_at", { ascending: false, nullsFirst: false })
+    .limit(4);
 
   if (convFindErr) throw convFindErr;
+  const existingConv =
+    (convCandidates ?? []).find((c) => c.external_contact_id === phone) ?? (convCandidates ?? [])[0] ?? null;
 
   let conversationId: string;
   let contactId: string | null = null;

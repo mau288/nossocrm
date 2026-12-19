@@ -78,21 +78,60 @@ export async function POST(req: Request, { params }: RouteParams) {
   // Cabecalho que a function confere. Ordem: segredo global no ambiente -> o mesmo cabecalho de
   // um canal irmao ja configurado (mesma organizacao) -> a propria API Key do canal (o fallback
   // da function quando nao ha segredo global).
-  let authHeader: string | null = process.env.EVOLUTION_WEBHOOK_SECRET ?? null;
-  let authSource = 'env';
-  if (!authHeader) {
-    const { data: siblings } = await supabase
+  //
+  // ARK (vistoria 19/12, rodada 5): o segredo global (ou o de um canal irmao) era enviado para a
+  // URL de servidor que o proprio canal informa. Um canal apontando para um servidor de terceiros
+  // receberia o segredo que protege TODOS os chips. Agora esse segredo so vai para um servidor em
+  // que ja existe outro canal nosso; servidor novo recebe um segredo proprio, guardado no canal
+  // (credentials.webhookSecret), que a function tambem aceita.
+  const hostDe = (u: string) => {
+    try {
+      return new URL(u).host.toLowerCase();
+    } catch {
+      return '';
+    }
+  };
+  const { data: siblings } = await supabase
+    .from('messaging_channels')
+    .select('id, credentials')
+    .eq('organization_id', profile.organization_id)
+    .eq('provider', 'evolution')
+    .neq('id', channel.id)
+    .is('deleted_at', null)
+    .order('created_at', { ascending: true })
+    .limit(20);
+  const meuHost = hostDe(creds.serverUrl);
+  const servidorConhecido =
+    !!meuHost && (siblings ?? []).some((sib) => hostDe(asCreds(sib.credentials)?.serverUrl ?? '') === meuHost);
+  const segredoDoCanal = (channel.credentials as Record<string, unknown> | null)?.webhookSecret;
+
+  let authHeader: string | null = null;
+  let authSource = '';
+  if (typeof segredoDoCanal === 'string' && segredoDoCanal.length >= 24) {
+    authHeader = segredoDoCanal;
+    authSource = 'segredo-do-canal';
+  } else if (!servidorConhecido) {
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    const novo = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    const { error: saveErr } = await supabase
       .from('messaging_channels')
-      .select('id, credentials')
-      .eq('organization_id', profile.organization_id)
-      .eq('provider', 'evolution')
-      .neq('id', channel.id)
-      .is('deleted_at', null)
-      .order('created_at', { ascending: true })
-      .limit(6);
+      .update({ credentials: { ...((channel.credentials as Record<string, unknown>) ?? {}), webhookSecret: novo } })
+      .eq('id', channel.id);
+    if (saveErr) {
+      return json({ ok: false, step: 'webhook', error: 'Não consegui guardar o segredo do canal: ' + saveErr.message }, 200);
+    }
+    authHeader = novo;
+    authSource = 'segredo-do-canal-novo';
+  } else {
+    authHeader = process.env.EVOLUTION_WEBHOOK_SECRET ?? null;
+    authSource = 'env';
+  }
+  if (!authHeader) {
     for (const sib of siblings ?? []) {
       const sibCreds = asCreds(sib.credentials);
       if (!sibCreds) continue;
+      if (hostDe(sibCreds.serverUrl) !== meuHost) continue; // so reaproveita de quem esta no MESMO servidor
       const found = await readEvolutionWebhookAuth(sibCreds);
       if (found) {
         authHeader = found;

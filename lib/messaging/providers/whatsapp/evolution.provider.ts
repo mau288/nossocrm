@@ -324,23 +324,23 @@ export class EvolutionWhatsAppProvider extends BaseChannelProvider {
 
       switch (content.type) {
         case 'text':
-          response = await this.sendTextMessage(number, content as TextContent);
+          response = await this.sendTextMessage(number, content as TextContent, replyToExternalId);
           break;
 
         case 'image':
-          response = await this.sendImageMessage(number, content as ImageContent);
+          response = await this.sendImageMessage(number, content as ImageContent, replyToExternalId);
           break;
 
         case 'video':
-          response = await this.sendVideoMessage(number, content as VideoContent);
+          response = await this.sendVideoMessage(number, content as VideoContent, replyToExternalId);
           break;
 
         case 'audio':
-          response = await this.sendAudioMessage(number, content as AudioContent);
+          response = await this.sendAudioMessage(number, content as AudioContent, replyToExternalId);
           break;
 
         case 'document':
-          response = await this.sendDocumentMessage(number, content as DocumentContent);
+          response = await this.sendDocumentMessage(number, content as DocumentContent, replyToExternalId);
           break;
 
         case 'sticker':
@@ -352,11 +352,7 @@ export class EvolutionWhatsAppProvider extends BaseChannelProvider {
           break;
 
         case 'reaction':
-          response = await this.sendReactionMessage(
-            number,
-            content as ReactionContent,
-            replyToExternalId
-          );
+          response = await this.sendReactionMessage(number, content as ReactionContent);
           break;
 
         default:
@@ -398,20 +394,53 @@ export class EvolutionWhatsAppProvider extends BaseChannelProvider {
     }
   }
 
+  /**
+   * ARK (vistoria 19/12, rodada 5): resposta citada.
+   * A tela ja mostrava a citacao, mas ela nunca era enviada ao WhatsApp: o lead recebia uma
+   * mensagem solta. Agora o envio leva `quoted` com o id da mensagem citada (a Evolution busca a
+   * mensagem original no proprio historico). Se a Evolution recusar o pedido COM a citacao, a
+   * mensagem e reenviada sem ela: melhor chegar sem citar do que nao chegar.
+   */
+  private async requestComCitacao(
+    endpoint: string,
+    body: Record<string, unknown>,
+    replyToExternalId?: string
+  ): Promise<EvolutionSendResponse> {
+    if (!replyToExternalId) {
+      return this.request<EvolutionSendResponse>('POST', endpoint, body);
+    }
+    try {
+      return await this.request<EvolutionSendResponse>('POST', endpoint, {
+        ...body,
+        quoted: { key: { id: replyToExternalId } },
+      });
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '';
+      // So repete quando a Evolution RESPONDEU com erro (4xx ou 5xx: quando ela nao acha a mensagem
+      // citada pode devolver qualquer um dos dois). Em queda de rede ou tempo esgotado nao da para
+      // saber se a mensagem saiu, e repetir poderia mandar em dobro.
+      if (!/request failed: [45]\d\d/.test(msg)) throw error;
+      this.log('warn', 'Envio com citacao recusado; reenviando sem citar', { endpoint });
+      return this.request<EvolutionSendResponse>('POST', endpoint, body);
+    }
+  }
+
   private async sendTextMessage(
     number: string,
-    content: TextContent
+    content: TextContent,
+    replyToExternalId?: string
   ): Promise<EvolutionSendResponse> {
-    return this.request<EvolutionSendResponse>(
-      'POST',
+    return this.requestComCitacao(
       `/message/sendText/${this.instanceName}`,
-      { number, text: content.text }
+      { number, text: content.text },
+      replyToExternalId
     );
   }
 
   private async sendImageMessage(
     number: string,
-    content: ImageContent
+    content: ImageContent,
+    replyToExternalId?: string
   ): Promise<EvolutionSendResponse> {
     const body: Record<string, unknown> = {
       number,
@@ -422,16 +451,13 @@ export class EvolutionWhatsAppProvider extends BaseChannelProvider {
     if (content.caption) body.caption = content.caption;
     if (content.mimeType) body.mimetype = content.mimeType;
 
-    return this.request<EvolutionSendResponse>(
-      'POST',
-      `/message/sendMedia/${this.instanceName}`,
-      body
-    );
+    return this.requestComCitacao(`/message/sendMedia/${this.instanceName}`, body, replyToExternalId);
   }
 
   private async sendVideoMessage(
     number: string,
-    content: VideoContent
+    content: VideoContent,
+    replyToExternalId?: string
   ): Promise<EvolutionSendResponse> {
     const body: Record<string, unknown> = {
       number,
@@ -441,27 +467,25 @@ export class EvolutionWhatsAppProvider extends BaseChannelProvider {
 
     if (content.caption) body.caption = content.caption;
 
-    return this.request<EvolutionSendResponse>(
-      'POST',
-      `/message/sendMedia/${this.instanceName}`,
-      body
-    );
+    return this.requestComCitacao(`/message/sendMedia/${this.instanceName}`, body, replyToExternalId);
   }
 
   private async sendAudioMessage(
     number: string,
-    content: AudioContent
+    content: AudioContent,
+    replyToExternalId?: string
   ): Promise<EvolutionSendResponse> {
-    return this.request<EvolutionSendResponse>(
-      'POST',
+    return this.requestComCitacao(
       `/message/sendWhatsAppAudio/${this.instanceName}`,
-      { number, audio: content.mediaUrl }
+      { number, audio: content.mediaUrl },
+      replyToExternalId
     );
   }
 
   private async sendDocumentMessage(
     number: string,
-    content: DocumentContent
+    content: DocumentContent,
+    replyToExternalId?: string
   ): Promise<EvolutionSendResponse> {
     const body: Record<string, unknown> = {
       number,
@@ -472,11 +496,7 @@ export class EvolutionWhatsAppProvider extends BaseChannelProvider {
 
     if (content.mimeType) body.mimetype = content.mimeType;
 
-    return this.request<EvolutionSendResponse>(
-      'POST',
-      `/message/sendMedia/${this.instanceName}`,
-      body
-    );
+    return this.requestComCitacao(`/message/sendMedia/${this.instanceName}`, body, replyToExternalId);
   }
 
   private async sendStickerMessage(
@@ -509,17 +529,20 @@ export class EvolutionWhatsAppProvider extends BaseChannelProvider {
 
   private async sendReactionMessage(
     number: string,
-    content: ReactionContent,
-    remoteJid?: string
+    content: ReactionContent
   ): Promise<EvolutionSendResponse> {
+    // ARK (vistoria 19/12, rodada 5): a chave da mensagem reagida dizia `fromMe: true`, ou seja,
+    // "mensagem enviada por nos". A tela so deixa reagir a mensagem RECEBIDA, entao o WhatsApp
+    // procurava uma mensagem nossa com aquele id, nao achava e a reacao nao aparecia para o lead.
+    // O terceiro parametro antigo (id da mensagem citada) era usado como se fosse o JID da conversa.
     return this.request<EvolutionSendResponse>(
       'POST',
       `/message/sendReaction/${this.instanceName}`,
       {
         key: {
           id: content.messageId,
-          remoteJid: remoteJid ?? `${number}@s.whatsapp.net`,
-          fromMe: true,
+          remoteJid: `${number}@s.whatsapp.net`,
+          fromMe: content.fromMe === true,
         },
         reaction: content.emoji,
       }

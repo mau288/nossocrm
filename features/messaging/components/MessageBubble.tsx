@@ -2,12 +2,12 @@
 
 import React, { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { format } from 'date-fns';
-import { Check, CheckCheck, Clock, AlertCircle, FileText, MapPin, Play, Pause, Image, Reply, Video, Trash2, Ban } from 'lucide-react';
+import { Check, CheckCheck, Clock, AlertCircle, FileText, MapPin, Play, Pause, Image, Reply, Video, Trash2, Ban, RotateCw } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/query';
 import { cn } from '@/lib/utils';
 import { sanitizeUrl } from '@/lib/utils/sanitize';
-import { useSendMessage } from '@/lib/query/hooks/useMessagingMessagesQuery';
+import { useSendMessage, useRetryMessage } from '@/lib/query/hooks/useMessagingMessagesQuery';
 import { renderWhatsAppText, stripWhatsAppMarkup } from '@/lib/messaging/format-whatsapp';
 import type {
   MessagingMessage,
@@ -469,13 +469,24 @@ export const MessageBubble = memo(function MessageBubble({
   const isOutbound = message.direction === 'outbound';
   const time = format(new Date(message.createdAt), 'HH:mm');
   const { mutate: sendMessage } = useSendMessage();
-
   const reactions = (message.metadata?.reactions as Record<string, number> | undefined) ?? {};
   const isDeleted = Boolean(message.metadata?.deleted);
   const canReact = !isOutbound && !!message.externalId && !isDeleted;
 
   // ARK: apagar para todos (so mensagens nossas)
   const queryClient = useQueryClient();
+  // ARK (vistoria 19/12, rodada 5): mensagem que falhou ganha o botao "Tentar de novo".
+  // Antes a unica saida era digitar tudo outra vez (e a bolha vermelha ficava na conversa).
+  const { mutate: retryMessage, isPending: isRetrying } = useRetryMessage();
+  const handleRetry = useCallback(() => {
+    if (isRetrying) return;
+    retryMessage(message.id, {
+      onError: (err: Error) => window.alert(err.message || 'Nao foi possivel reenviar.'),
+      onSettled: () => {
+        queryClient.invalidateQueries({ queryKey: queryKeys.messagingMessages.byConversation(conversationId) });
+      },
+    });
+  }, [isRetrying, retryMessage, message.id, conversationId, queryClient]);
   const [isDeleting, setIsDeleting] = useState(false);
   const handleDelete = useCallback(async () => {
     if (isDeleting) return;
@@ -507,10 +518,11 @@ export const MessageBubble = memo(function MessageBubble({
           type: 'reaction',
           emoji,
           messageId: message.externalId,
+          fromMe: isOutbound,
         } as ReactionContent,
       });
     },
-    [message.externalId, conversationId, sendMessage],
+    [message.externalId, conversationId, sendMessage, isOutbound],
   );
 
   return (
@@ -593,6 +605,17 @@ export const MessageBubble = memo(function MessageBubble({
           {/* Error detail */}
           {message.status === 'failed' && message.errorMessage && (
             <p className={cn('text-xs mt-1', isOutbound ? 'text-red-800' : 'text-red-500')}>{message.errorMessage}</p>
+          )}
+          {message.status === 'failed' && isOutbound && !isDeleted && (
+            <button
+              type="button"
+              onClick={handleRetry}
+              disabled={isRetrying}
+              className="mt-1 inline-flex items-center gap-1 rounded-md bg-red-700/90 px-2 py-0.5 text-xs font-medium text-white hover:bg-red-800 disabled:opacity-60"
+            >
+              <RotateCw className={cn('h-3 w-3', isRetrying && 'animate-spin')} />
+              {isRetrying ? 'Reenviando…' : 'Tentar de novo'}
+            </button>
           )}
         </div>
 

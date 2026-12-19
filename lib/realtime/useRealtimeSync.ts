@@ -128,6 +128,8 @@ export function useRealtimeSync(
   const instanceIdRef = useRef(0);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingInvalidationsRef = useRef<Set<readonly unknown[]>>(new Set());
+  // ARK (rodada 5): outro usuario trocou o dono de um negocio -> reler a lista (nome/foto do dono)
+  const ownerChangedRef = useRef(false);
   const pendingInvalidateOnlyRef = useRef<Set<readonly unknown[]>>(new Set());
   // Track bursty board_stages INSERTs (creating a board inserts multiple stages).
   // We'll refetch on single INSERT (realtime stage created by someone else),
@@ -677,7 +679,36 @@ export function useRealtimeSync(
                       console.log(`[Realtime] ⏭️ Skipping update - status unchanged`, { dealId: dealId.slice(0, 8), status: currentStatus.slice(0, 8) });
                     }
                     // #endregion
-                    return old; // No change needed
+                    // ARK (vistoria 19/12, rodada 5): aqui a atualizacao era descartada inteira. Quando
+                    // outro usuario (ou o n8n) mudava valor, titulo, dono ou marcava ganho/perdido SEM
+                    // trocar de etapa, o cartao so mudava ao recarregar a pagina. Agora os campos simples
+                    // sao copiados para o cartao, mas so quando o pacote e MAIS NOVO que o que esta na
+                    // tela (pacote atrasado continua descartado). A etapa nao e tocada.
+                    const incomingAtRaw = (newData.updated_at || newData.updatedAt) as string | undefined;
+                    const incomingAt = typeof incomingAtRaw === 'string' ? Date.parse(incomingAtRaw) : NaN;
+                    const currentAtRaw = currentDeal.updatedAt || (currentDeal as any).updated_at;
+                    const currentAt = typeof currentAtRaw === 'string' ? Date.parse(currentAtRaw) : NaN;
+                    if (!Number.isFinite(incomingAt) || (Number.isFinite(currentAt) && incomingAt <= currentAt)) {
+                      return old; // nada mais novo que a tela
+                    }
+                    const patch: Record<string, unknown> = { updatedAt: incomingAtRaw };
+                    if (typeof newData.title === 'string') patch.title = newData.title;
+                    if (newData.value !== undefined && newData.value !== null && Number.isFinite(Number(newData.value))) {
+                      patch.value = Number(newData.value);
+                    }
+                    if (typeof newData.probability === 'number') patch.probability = newData.probability;
+                    if (typeof newData.priority === 'string') patch.priority = newData.priority;
+                    if (Array.isArray(newData.tags)) patch.tags = newData.tags;
+                    if (typeof newData.is_won === 'boolean') patch.isWon = newData.is_won;
+                    if (typeof newData.is_lost === 'boolean') patch.isLost = newData.is_lost;
+                    if (newData.closed_at !== undefined) patch.closedAt = newData.closed_at || undefined;
+                    const incomingOwner = (newData.owner_id as string | null | undefined) ?? undefined;
+                    if (newData.owner_id !== undefined && incomingOwner !== (currentDeal.ownerId ?? undefined)) {
+                      // O nome e a foto do dono vem de outra tabela: marca para reler a lista.
+                      patch.ownerId = incomingOwner;
+                      ownerChangedRef.current = true;
+                    }
+                    return old.map((deal) => (deal.id === dealId ? { ...deal, ...patch } : deal));
                   }
                   
                   // Guard: If current status is different from incoming, check if this is a stale update
@@ -884,6 +915,13 @@ export function useRealtimeSync(
 
               // Still invalidate dashboard stats (they need recalculation)
               queryClient.invalidateQueries({ queryKey: queryKeys.dashboard.stats });
+              // ARK (rodada 5): dono trocado por outro usuario -> rele a lista (nome/foto do dono).
+              if (ownerChangedRef.current) {
+                ownerChangedRef.current = false;
+                setTimeout(() => {
+                  queryClient.invalidateQueries({ queryKey: queryKeys.deals.all });
+                }, 800);
+              }
             } else {
               // For other tables or DELETE: debounce invalidation
               if (debounceTimerRef.current) {

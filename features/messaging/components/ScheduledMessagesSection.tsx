@@ -30,6 +30,7 @@ interface ScheduledMessagesSectionProps {
 
 const STATUS_META: Record<string, { label: string; icon: React.FC<{ className?: string }>; cls: string }> = {
   pending: { label: 'Agendada', icon: Clock, cls: 'text-amber-500' },
+  sending: { label: 'Enviando…', icon: Clock, cls: 'text-sky-500' },
   sent: { label: 'Enviada', icon: CheckCircle2, cls: 'text-emerald-500' },
   failed: { label: 'Falhou', icon: AlertCircle, cls: 'text-red-500' },
   cancelled: { label: 'Cancelada', icon: X, cls: 'text-slate-400' },

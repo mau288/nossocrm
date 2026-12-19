@@ -389,11 +389,16 @@ Deno.serve(async (req) => {
     req.headers.get("x-zernio-signature") ?? req.headers.get("x-late-signature");
 
   let authorized = false;
+  // ARK (vistoria 19/12, rodada 5): anota por qual caminho o evento foi aceito ("assinatura" ou
+  // "chave"). Com alguns dias de registro da para saber se a Zernio assina tudo e, so entao,
+  // fechar o caminho da chave sem risco de parar o Instagram e o TikTok.
+  let authVia = "";
 
   if (signatureSecret && signatureHeader) {
     const expected = await hmacHex(signatureSecret, rawBody);
     const received = signatureHeader.trim().toLowerCase().replace(/^sha256=/, "");
     authorized = await timingSafeEqual(expected, received);
+    if (authorized) authVia = "assinatura";
   }
 
   if (!authorized) {
@@ -402,6 +407,7 @@ Deno.serve(async (req) => {
     const expectedKey = credentials.apiKey ?? "";
     if (apiKeyHeader && expectedKey) {
       authorized = await timingSafeEqual(apiKeyHeader.trim(), expectedKey);
+      if (authorized) authVia = signatureHeader ? "chave (assinatura nao conferiu)" : "chave";
     }
   }
 
@@ -495,7 +501,7 @@ Deno.serve(async (req) => {
       channel_id: channel.id,
       event_type: event,
       external_event_id: externalEventId,
-      payload: payload as unknown as Record<string, unknown>,
+      payload: { ...(payload as unknown as Record<string, unknown>), _ark_auth: authVia },
       processed: false,
     });
 
