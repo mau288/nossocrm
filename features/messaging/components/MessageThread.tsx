@@ -73,11 +73,32 @@ export function MessageThread({ conversationId, presenceStatus, onReply }: Messa
   // message bubble, not as standalone bubbles in the thread.
   // ARK: tambem ficam de fora os pacotes internos do WhatsApp que o espelho antigo gravou como
   // texto cru ("[secretEncryptedMessage]", "[mensagem]" de reacao, aviso de album...).
-  const messages = (data?.pages.flatMap((p) => p.messages) ?? []).filter(
-    (m) =>
-      m.contentType !== 'reaction' &&
-      !HIDDEN_WHATSAPP_TYPES.has(String(m.metadata?.message_type ?? '')),
-  );
+  // ARK (vistoria 19/12, rodada 3): a pagina 0 e a MAIS NOVA e cada pagina seguinte e mais antiga.
+  // Juntar na ordem das paginas punha o historico antigo EMBAIXO das mensagens novas ao rolar para
+  // cima (conversa com mais de 50 mensagens), e a mensagem que chegava pelo tempo real entrava no
+  // meio. Agora: paginas da mais antiga para a mais nova, sem repetir id, ordenado pelo horario.
+  const messages = useMemo(() => {
+    const paginas = data?.pages ?? [];
+    const vistos = new Set<string>();
+    const todas: (typeof paginas)[number]['messages'] = [];
+    for (let i = paginas.length - 1; i >= 0; i--) {
+      for (const m of paginas[i].messages) {
+        if (vistos.has(m.id)) continue;
+        vistos.add(m.id);
+        todas.push(m);
+      }
+    }
+    const quando = (texto: string | undefined) => {
+      const t = texto ? Date.parse(texto) : NaN;
+      return Number.isFinite(t) ? t : Number.MAX_SAFE_INTEGER; // sem horario = recem-criada, vai para o fim
+    };
+    todas.sort((a, b) => quando(a.createdAt) - quando(b.createdAt));
+    return todas.filter(
+      (m) =>
+        m.contentType !== 'reaction' &&
+        !HIDDEN_WHATSAPP_TYPES.has(String(m.metadata?.message_type ?? '')),
+    );
+  }, [data]);
 
   const lastMessage = messages.length ? messages[messages.length - 1] : null;
   const lastMessageId = lastMessage?.id ?? null;

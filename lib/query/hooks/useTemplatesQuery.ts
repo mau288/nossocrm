@@ -172,6 +172,7 @@ export function useSendTemplateMutation() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    retry: false, // envio nao se repete sozinho (ver useSendMessage)
     mutationFn: async (input: SendTemplateInput) => {
       const response = await fetch('/api/messaging/messages/send-template', {
         method: 'POST',

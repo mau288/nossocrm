@@ -151,8 +151,20 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
 }
 
+// ARK (vistoria 19/12, rodada 3): rascunho por conversa. O campo agora nasce de novo a cada troca
+// de conversa (`key` no MessagingPage), para o texto, o anexo e a gravacao de uma pessoa nunca
+// aparecerem no campo de outra. O texto que ficou sem enviar volta quando a conversa e reaberta.
+const rascunhos = new Map<string, string>();
+
 export function MessageInput({ conversation, replyTo, onCancelReply }: MessageInputProps) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => rascunhos.get(conversation.id) ?? '');
+  useEffect(() => {
+    if (text) rascunhos.set(conversation.id, text);
+    else rascunhos.delete(conversation.id);
+  }, [text, conversation.id]);
+  // ARK (vistoria 19/12, rodada 3): entre o fim do upload e a resposta do envio o botao voltava
+  // a ficar ativo com o anexo ainda na tela; um segundo clique mandava o arquivo duas vezes.
+  const [isSendingMedia, setIsSendingMedia] = useState(false);
   const [showTemplates, setShowTemplates] = useState(false);
   // ARK: figurinhas
   const [showStickers, setShowStickers] = useState(false);
@@ -190,7 +202,7 @@ export function MessageInput({ conversation, replyTo, onCancelReply }: MessageIn
   const isUploading = uploadMedia.isPending;
   // Text sends use optimistic updates — no need to block the input while the API is in flight.
   // Only block during: media upload (can't parallelize), template send, expired window.
-  const isDisabled = conversation.isWindowExpired || isSendingTemplate || isUploading;
+  const isDisabled = conversation.isWindowExpired || isSendingTemplate || isUploading || isSendingMedia;
   // Show mic button when input is empty, no pending media, and not recording
   const showMicButton = !text.trim() && !pendingMedia && !isDisabled;
 
@@ -434,9 +446,11 @@ export function MessageInput({ conversation, replyTo, onCancelReply }: MessageIn
       }
     }
 
+    setIsSendingMedia(true);
     uploadMedia.mutate(
       { file: fileToSend, conversationId: conversation.id },
       {
+        onError: () => setIsSendingMedia(false),
         onSuccess: (result) => {
           const content: MessageContent = (sendAsSticker
             ? { type: 'sticker', mediaUrl: result.mediaUrl, mimeType: 'image/webp' }
@@ -459,12 +473,13 @@ export function MessageInput({ conversation, replyTo, onCancelReply }: MessageIn
                 onCancelReply?.();
                 textareaRef.current?.focus();
               },
+              onSettled: () => setIsSendingMedia(false),
             }
           );
         },
       }
     );
-  }, [pendingMedia, isDisabled, uploadMedia, conversation.id, text, sendMessage, asSticker]);
+  }, [pendingMedia, isDisabled, uploadMedia, conversation.id, text, sendMessage, asSticker, replyTo, onCancelReply, clearMedia]);
 
   // ARK: figurinha escolhida na gaveta sai na hora
   const handlePickSticker = useCallback(
@@ -527,7 +542,14 @@ export function MessageInput({ conversation, replyTo, onCancelReply }: MessageIn
     textareaRef.current?.focus();
 
     claimConversation();
-    sendTextMessage({ conversationId: conversation.id, text: trimmedText, replyToMessageId: replyTo?.id });
+    sendTextMessage(
+      { conversationId: conversation.id, text: trimmedText, replyToMessageId: replyTo?.id },
+      {
+        // ARK (vistoria 19/12, rodada 3): quando o envio falhava a bolha sumia e o texto digitado
+        // se perdia. Agora o texto volta para o campo (se a pessoa ainda nao escreveu outra coisa).
+        onError: () => setText((atual) => (atual ? atual : trimmedText)),
+      },
+    );
     onCancelReply?.();
   }, [text, isDisabled, sendTextMessage, conversation.id, pendingMedia, handleSendMedia, replyTo, onCancelReply, claimConversation]);
 

@@ -117,7 +117,10 @@ export const ScheduledMessagesSection: React.FC<ScheduledMessagesSectionProps> =
                   onClick={() =>
                     cancelScheduled.mutate(
                       { id: s.id, conversationId },
-                      { onSuccess: () => showToast('Programação cancelada.', 'success') }
+                      {
+                        onSuccess: () => showToast('Programação cancelada.', 'success'),
+                        onError: (e: Error) => showToast(e.message, 'error'),
+                      }
                     )
                   }
                   className="text-slate-400 hover:text-red-500 transition-colors"

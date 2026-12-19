@@ -16,7 +16,8 @@ import { ContactLinkModal } from './components/Modals/ContactLinkModal';
 import { SendToFunnelModal } from './components/Modals/SendToFunnelModal';
 import { PullToWhatsAppModal } from './components/Modals/PullToWhatsAppModal';
 import { NewConversationModal } from './components/Modals/NewConversationModal';
-import { normalizePhoneE164 } from '@/lib/phone';
+import { normalizePhoneE164, phoneLookupVariants } from '@/lib/phone';
+
 import { ChannelIndicator } from './components/ChannelIndicator';
 import { WindowExpiryBadge } from './components/WindowExpiryBadge';
 import { MessageSearchBar } from './components/MessageSearchBar';
@@ -42,6 +43,13 @@ import { useRealtimeSyncMessaging } from '@/lib/realtime/useRealtimeSync';
 import { queryKeys } from '@/lib/query';
 import { useContactPresence } from '@/lib/messaging/hooks/useContactPresence';
 import type { ConversationView } from '@/lib/messaging/types';
+
+/** Formas de um telefone gravadas em `external_contact_id` (sempre com "+"): com e sem o nono digito. */
+function variantesComMais(phone: string): string[] {
+  const todas = phoneLookupVariants(phone).filter((v) => v.startsWith('+'));
+  if (!todas.includes(phone)) todas.push(phone);
+  return todas;
+}
 
 interface MessagingPageProps {
   initialConversationId?: string;
@@ -118,10 +126,14 @@ export function MessagingPage({ initialConversationId }: MessagingPageProps = {}
       return;
     }
     (async () => {
+      // ARK (vistoria 19/12, rodada 3): a busca era por igualdade exata, mas 62 % das conversas do
+      // WhatsApp estao gravadas SEM o nono digito (como o numero vem do WhatsApp) e o contato do CRM
+      // e sempre COM. O botao "Mensagem" nao achava a conversa e criava uma segunda (20 pares
+      // duplicados no mesmo chip em 19/12). Agora procura as duas formas.
       const { data } = await supabase
         .from('messaging_conversations')
         .select('id')
-        .eq('external_contact_id', phone)
+        .in('external_contact_id', variantesComMais(phone))
         .order('status', { ascending: true })          // 'open' vem antes de 'resolved'
         .order('last_message_at', { ascending: false, nullsFirst: false })
         .limit(1);
@@ -141,14 +153,17 @@ export function MessagingPage({ initialConversationId }: MessagingPageProps = {}
     contactId?: string;
   }) => {
     if (!profile?.organization_id) throw new Error('Organização não encontrada');
-    const phone = `+${params.phoneNumber.replace(/\D/g, '')}`;
+    // ARK (vistoria 19/12, rodada 3): numero digitado sem o 55 virava "+11999999999" (numero de
+    // outro pais). Ate 11 digitos = DDD + numero: entra o 55 na frente.
+    const soDigitos = params.phoneNumber.replace(/\D/g, '');
+    const phone = `+${soDigitos.length <= 11 ? `55${soDigitos}` : soDigitos}`;
 
-    // Ja existe nesse chip? Assume, mesmo que resolvida (reabre).
+    // Ja existe nesse chip? Assume, mesmo que resolvida (reabre). Procura com e sem o nono digito.
     const { data: existing } = await supabase
       .from('messaging_conversations')
       .select('id, status')
       .eq('channel_id', params.channelId)
-      .eq('external_contact_id', phone)
+      .in('external_contact_id', variantesComMais(phone))
       .order('last_message_at', { ascending: false, nullsFirst: false })
       .limit(1)
       .maybeSingle();
@@ -260,6 +275,8 @@ export function MessagingPage({ initialConversationId }: MessagingPageProps = {}
   // Update URL when conversation changes
   const handleSelectConversation = useCallback((id: string) => {
     setSelectedConversationId(id);
+    // ARK (vistoria 19/12, rodada 3): a faixa "respondendo a" ficava presa de uma conversa para a outra.
+    setReplyToMessage(null);
     setShowSearch(false);
     setShowContactPanel(false);
     router.push(`/messaging?id=${id}`, { scroll: false });
@@ -513,6 +530,7 @@ export function MessagingPage({ initialConversationId }: MessagingPageProps = {}
 
             {/* Input */}
             <MessageInput
+              key={selectedConversation.id}
               conversation={selectedConversation}
               replyTo={replyToMessage}
               onCancelReply={() => setReplyToMessage(null)}

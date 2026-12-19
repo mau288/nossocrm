@@ -110,16 +110,27 @@ export const useCancelScheduledMessage = () => {
 
   return useMutation({
     mutationFn: async ({ id, conversationId }: { id: string; conversationId: string }) => {
-      const { error } = await supabase!
+      const { data: canceladas, error } = await supabase!
         .from('scheduled_messages')
         .update({ status: 'cancelled', updated_at: new Date().toISOString() })
         .eq('id', id)
-        .eq('status', 'pending');
+        .eq('status', 'pending')
+        .select('id');
       if (error) throw error;
+      // ARK (vistoria 19/12, rodada 3): se a mensagem ja tinha saido, nada era alterado e a tela
+      // dizia "Programacao cancelada" do mesmo jeito.
+      if (!canceladas || canceladas.length === 0) {
+        throw new Error('Essa mensagem já foi enviada (ou já estava cancelada). Não dá mais para cancelar.');
+      }
       return { id, conversationId };
     },
     onSuccess: ({ conversationId }) => {
       queryClient.invalidateQueries({ queryKey: keyFor(conversationId) });
     },
+    // a lista estava desatualizada (a mensagem ja saiu): recarrega para mostrar o estado real
+    onError: (_e, vars) => {
+      queryClient.invalidateQueries({ queryKey: keyFor(vars.conversationId) });
+    },
+    retry: false,
   });
 };

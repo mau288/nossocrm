@@ -181,6 +181,10 @@ export function useSendMessage() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    // ARK (vistoria 19/12, rodada 3): o padrao do app repete toda acao 1 vez quando da erro.
+    // Em ENVIO isso duplica: se o servidor gravou e a resposta se perdeu, o cliente recebia a
+    // mesma mensagem 2 a 4 vezes. Envio nao se repete sozinho.
+    retry: false,
     mutationFn: async (input: SendMessageInput): Promise<MessagingMessage> => {
       // Call the API endpoint (server-side) to send the message
       const response = await fetch('/api/messaging/messages', {
@@ -318,6 +322,7 @@ export function useSendTextMessage() {
   const sendMessage = useSendMessage();
 
   return useMutation({
+    retry: false, // ver useSendMessage
     mutationFn: async ({
       conversationId,
       text,
