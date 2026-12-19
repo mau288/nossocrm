@@ -601,6 +601,8 @@ export const contactsService = {
       if (!supabase) {
         return { error: new Error('Supabase não configurado') };
       }
+      const travaFusao = await motivoQueImpedeExcluir(id);
+      if (travaFusao) return { error: new Error(travaFusao) };
       // UX: ao excluir contato, também removemos atividades "contact-only"
       // (FK em activities.contact_id é SET NULL, então deletamos explicitamente
       // para evitar tarefas órfãs aparecerem no Inbox/Focus.)
@@ -661,6 +663,8 @@ export const contactsService = {
       if (!supabase) {
         return { error: new Error('Supabase não configurado') };
       }
+      const travaFusao = await motivoQueImpedeExcluir(contactId);
+      if (travaFusao) return { error: new Error(travaFusao) };
       // First delete all deals for this contact
       const { error: dealsError } = await supabase
         .from('deals')
@@ -851,3 +855,29 @@ export const companiesService = {
     }
   },
 };
+
+/**
+ * ARK (vistoria 19/12, rodada 3): contato que ja recebeu uma FUSAO nao pode ser apagado — o banco
+ * recusa (o historico da fusao aponta para ele). O problema: a exclusao apagava ANTES os negocios
+ * (ou as atividades) e so depois falhava no contato, entao os negocios sumiam e o contato ficava.
+ * Esta conferencia roda antes de apagar qualquer coisa.
+ */
+async function motivoQueImpedeExcluir(contactId: string): Promise<string | null> {
+  if (!supabase) return null;
+  const aviso =
+    'Este contato já recebeu a fusão de outro contato e não pode ser excluído por aqui. ' +
+    'Nada foi apagado. Se precisar mesmo remover, fale com o administrador.';
+  const { data: origens } = await supabase
+    .from('contacts')
+    .select('id')
+    .eq('merged_into_id', contactId)
+    .limit(1);
+  if (origens && origens.length > 0) return aviso;
+  const { data: registros } = await supabase
+    .from('contact_merge_log')
+    .select('id')
+    .or(`target_contact_id.eq.${contactId},source_contact_id.eq.${contactId}`)
+    .limit(1);
+  if (registros && registros.length > 0) return aviso;
+  return null;
+}
