@@ -16,6 +16,7 @@ Esta pasta NAO e lida por nada. Os arquivos so viram migracao quando forem movid
 
 | Arquivo | O que resolve | Ensaio (tudo desfeito) |
 |---|---|---|
+| 08_cadastro_nao_confia_no_papel.sql (+ desligar o cadastro publico no painel do Supabase) | quem sabe o id da organizacao se cadastra pela API publica e nasce admin | passou: com a correcao nasce vendedor; o conserto principal e desligar o cadastro publico |
 | 01_profiles_protege_papel.sql | vendedor troca o proprio papel para admin | passou: vendedor barrado, edicao do proprio perfil segue |
 | 07_organizations_trava_exclusao.sql | QUALQUER usuario logado apaga a organizacao (42 tabelas em cascata) | passou: vendedor nao le outra org, nao altera, nao cria, nao apaga |
 | 03_indice_lista_conversas.sql | lista de conversas: 463 ms -> 9,5 ms | passou (EXPLAIN ANALYZE como admin e como vendedor) |
@@ -24,6 +25,6 @@ Esta pasta NAO e lida por nada. Os arquivos so viram migracao quando forem movid
 | 05_retencao_eventos_webhook.sql | registro de eventos = 76 % do banco, nunca limpo | nao ensaiado; APAGA DADO, depende de decisao |
 | 02_merge_contacts_ligacoes_e_agendadas.sql | (rodada 1) unir contatos leva ligacoes e mensagens agendadas | nao ensaiado |
 
-Ordem sugerida: 07 -> 01 -> 03 -> 04 -> 06 -> (05 e 02 com decisao). Cada uma vira arquivo em `supabase/migrations/`
+Ordem sugerida: desligar cadastro publico -> 07 -> 08 -> 01 -> 03 -> 04 -> 06 -> (05 e 02 com decisao). Cada uma vira arquivo em `supabase/migrations/`
 so depois do OK do Mauricio. 03 e 04 usam CREATE INDEX CONCURRENTLY: um comando por chamada, fora de transacao.
 
