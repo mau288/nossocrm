@@ -453,6 +453,9 @@ export const contactsService = {
 
       const { data, count, error } = await query
         .order(sortColumn, { ascending: sortAscending })
+        // ARK (19/12/2026): desempate por id (lotes importados tem o mesmo created_at; sem isso
+        // um contato podia aparecer em duas paginas e outro em nenhuma).
+        .order('id', { ascending: true })
         .range(from, to);
 
       if (error) return { data: null, error };

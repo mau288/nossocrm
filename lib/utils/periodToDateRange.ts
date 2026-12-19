@@ -67,9 +67,11 @@ export function periodToDateRange(period: PeriodFilter): DateRangeISO {
       return { start: d.toISOString(), end };
     }
     case 'last_month': {
+      // ARK (19/12/2026): setMonth antes de setDate(1) estourava nos dias 29-31 (em 31/12,
+      // "31 de novembro" vira 1/12 e o periodo saia vazio). Agora parte do dia 1.
       const d = new Date();
-      d.setMonth(d.getMonth() - 1);
       d.setDate(1);
+      d.setMonth(d.getMonth() - 1);
       d.setHours(0, 0, 0, 0);
       const e = new Date();
       e.setDate(1);

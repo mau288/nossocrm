@@ -151,6 +151,10 @@ export async function GET(req: Request) {
 
       const { data, error } = await q
         .order(sortBy, { ascending: sortOrder === 'asc' })
+        // ARK (19/12/2026): desempate por id. A importacao grava lotes de 200 com o MESMO
+        // created_at; sem desempate, na virada de cada pagina de 1.000 um contato podia sair
+        // duas vezes no CSV e outro ficar de fora.
+        .order('id', { ascending: true })
         .range(from, to);
 
       if (error) {
@@ -226,20 +230,32 @@ export async function GET(req: Request) {
     // ARK Onda 3: negocio mais recente + "ja comprou" (algum ganho) por contato
     const dealByContact = new Map<string, DealResumo>();
     const contactIds = allContacts.map(c => c.id as string);
-    for (let i = 0; i < contactIds.length; i += 500) {
-      const ids = contactIds.slice(i, i + 500);
-      const { data: deals, error: dealsError } = await supabase
-        .from('deals')
-        .select('contact_id,is_won,is_lost,value,closed_at,created_at,board:boards!board_id(name)')
-        .in('contact_id', ids)
-        .eq('organization_id', orgId)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false });
+    // ARK (19/12/2026): a consulta de negocios nao paginava — o PostgREST corta em 1.000 linhas
+    // e, passando disso, o CSV saia com "ja_comprou = nao" para quem comprou, sem aviso.
+    // Agora cada lote de contatos e lido ate o fim, de 1.000 em 1.000.
+    const DEALS_PAGE = 1000;
+    for (let i = 0; i < contactIds.length; i += 200) {
+      const ids = contactIds.slice(i, i + 200);
+      const deals: DealLite[] = [];
+      for (let from = 0; ; from += DEALS_PAGE) {
+        const { data: page, error: dealsError } = await supabase
+          .from('deals')
+          .select('contact_id,is_won,is_lost,value,closed_at,created_at,board:boards!board_id(name)')
+          .in('contact_id', ids)
+          .eq('organization_id', orgId)
+          .is('deleted_at', null)
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(from, from + DEALS_PAGE - 1);
 
-      if (dealsError) {
-        return NextResponse.json({ error: dealsError.message }, { status: 400 });
+        if (dealsError) {
+          return NextResponse.json({ error: dealsError.message }, { status: 400 });
+        }
+        const rows = (page || []) as unknown as DealLite[];
+        deals.push(...rows);
+        if (rows.length < DEALS_PAGE) break;
       }
-      for (const d of (deals || []) as unknown as DealLite[]) {
+      for (const d of deals) {
         const atual = dealByContact.get(d.contact_id);
         const boardName = Array.isArray(d.board) ? d.board[0]?.name : d.board?.name;
         if (!atual) {

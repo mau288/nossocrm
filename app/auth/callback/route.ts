@@ -10,7 +10,11 @@ import { NextResponse } from 'next/server'
 export async function GET(request: Request) {
     const { searchParams, origin } = new URL(request.url)
     const code = searchParams.get('code')
-    const next = searchParams.get('next') ?? '/dashboard'
+    // ARK (19/12/2026): `next` vinha da URL e era colado depois do host sem conferencia —
+    // "next=@site.com" ou "next=.site.com" mandava o usuario para fora depois do login.
+    // So caminho interno: comeca com uma barra e nao com duas.
+    const rawNext = searchParams.get('next') ?? '/dashboard'
+    const next = /^\/(?![\/\\])/.test(rawNext) ? rawNext : '/dashboard'
 
     if (code) {
         const supabase = await createClient()
