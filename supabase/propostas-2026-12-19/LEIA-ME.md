@@ -28,6 +28,12 @@ Esta pasta NAO e lida por nada. Os arquivos so viram migracao quando forem movid
 Ordem sugerida: desligar cadastro publico -> 07 -> 08 -> 01 -> 03 -> 04 -> 06 -> (05 e 02 com decisao). Cada uma vira arquivo em `supabase/migrations/`
 so depois do OK do Mauricio. 03 e 04 usam CREATE INDEX CONCURRENTLY: um comando por chamada, fora de transacao.
 
+## Rodada 5 (19/12/2026, noite) - achados corrigidos sem teste clicado
+
+| Arquivo | O que resolve | Ensaio |
+|---|---|---|
+| 11_agendadas_estado_enviando.sql | mensagem programada aparecia "Enviada" antes de sair; cria o estado "sending" | nao ensaiado; nao altera linha. A function ja funciona sem ela (usa a reserva antiga) |
+
 ## Aplicadas em 19/12/2026 (OK do Mauricio) - sairam desta pasta e viraram migracao
 
 | Era | Virou | Conferencia depois de aplicar |

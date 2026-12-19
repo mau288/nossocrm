@@ -9,7 +9,7 @@
 // - A programada era marcada "sent" ANTES de sair (era a reserva contra execucao dupla). Se a
 //   funcao caisse no meio, ficava "Enviada" sem ter sido. Agora a reserva usa o estado "sending"
 //   e so vira "sent" depois que o canal confirma. Enquanto o banco nao aceitar "sending"
-//   (migracao 20261219070000), a funcao cai sozinha no comportamento antigo.
+//   (proposta 11 em supabase/propostas-2026-12-19), a funcao cai sozinha no comportamento antigo.
 // - No WhatsApp (Evolution) a mensagem passa a ser gravada na conversa por esta funcao, em nome
 //   de quem programou. Antes quem gravava era o espelho, que a marcava como "agente de IA" e
 //   atribuia a conversa ao agente. O espelho reconhece a linha (mesmo texto, sem id externo, ate
