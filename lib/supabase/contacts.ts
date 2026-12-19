@@ -862,8 +862,10 @@ export const companiesService = {
  * (ou as atividades) e so depois falhava no contato, entao os negocios sumiam e o contato ficava.
  * Esta conferencia roda antes de apagar qualquer coisa.
  */
-async function motivoQueImpedeExcluir(contactId: string): Promise<string | null> {
+async function motivoQueImpedeExcluir(idRecebido: string): Promise<string | null> {
   if (!supabase) return null;
+  const contactId = sanitizeUUID(idRecebido);
+  if (!contactId) return null;
   const aviso =
     'Este contato já recebeu a fusão de outro contato e não pode ser excluído por aqui. ' +
     'Nada foi apagado. Se precisar mesmo remover, fale com o administrador.';
