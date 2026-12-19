@@ -6,6 +6,7 @@ import { decodeOffsetCursor, encodeOffsetCursor, parseLimit } from '@/lib/public
 import { sanitizePostgrestValue } from '@/lib/utils/sanitize';
 import { normalizeEmail, normalizePhone, normalizeText } from '@/lib/public-api/sanitize';
 import { sanitizeUUID } from '@/lib/supabase/utils';
+import { phoneLookupVariants } from '@/lib/phone';
 
 export const runtime = 'nodejs';
 
@@ -92,7 +93,11 @@ export async function GET(request: Request) {
 
   if (clientCompanyId) query = query.eq('client_company_id', clientCompanyId);
   if (email) query = query.eq('email', email);
-  if (phone) query = query.eq('phone', phone);
+  // ARK (vistoria 19/12, rodada 4): com e sem o nono digito (mesma regra da porta de identidade)
+  if (phone) {
+    const variantes = phoneLookupVariants(phone);
+    query = variantes.length > 0 ? query.in('phone', variantes) : query.eq('phone', phone);
+  }
   if (q) {
     const safeQ = sanitizePostgrestValue(q)
     if (safeQ) query = query.or(`name.ilike.%${safeQ}%,email.ilike.%${safeQ}%,phone.ilike.%${safeQ}%`);

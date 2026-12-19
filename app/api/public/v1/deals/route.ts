@@ -7,6 +7,7 @@ import { sanitizePostgrestValue } from '@/lib/utils/sanitize';
 import { resolveBoardIdFromKey, resolveFirstStageId } from '@/lib/public-api/resolve';
 import { normalizeEmail, normalizePhone, normalizeText } from '@/lib/public-api/sanitize';
 import { isValidUUID, sanitizeUUID } from '@/lib/supabase/utils';
+import { normalizePhoneBr, phoneLookupVariants } from '@/lib/phone';
 
 export const runtime = 'nodejs';
 
@@ -117,34 +118,69 @@ async function upsertContactForDeal(opts: {
     throw new Error('Provide contact.email or contact.phone');
   }
 
-  let lookup = sb
-    .from('contacts')
-    .select('id')
-    .eq('organization_id', opts.organizationId)
-    .is('deleted_at', null);
-  if (email && phone) lookup = lookup.or(`email.eq.${email},phone.eq.${phone}`);
-  else if (email) lookup = lookup.eq('email', email);
-  else lookup = lookup.eq('phone', phone);
+  // ARK (vistoria 19/12, rodada 4): tres defeitos desta funcao, usada quando o n8n manda o
+  // contato dentro do negocio.
+  // (1) A busca era por igualdade exata: telefone sem o nono digito (como vem do WhatsApp) nao
+  //     achava o contato gravado com o 9 e nascia um contato DUPLICADO. Agora procura as variantes.
+  // (2) E-mail batendo num contato e telefone em outro fazia o `maybeSingle()` falhar (422 cru).
+  //     Agora: telefone primeiro, depois e-mail, sempre o mais antigo; contato fundido fica de fora.
+  // (3) O update mandava todos os campos: quem enviava so o e-mail APAGAVA o telefone, o cargo e a
+  //     empresa do contato existente. Agora so entra o que veio.
+  const phoneCanon = phone ? normalizePhoneBr(phone) || phone : null;
+  const variantes = phone ? phoneLookupVariants(phone) : [];
 
-  const existing = await lookup.maybeSingle();
-  if (existing.error) throw existing.error;
+  let existingId: string | null = null;
+  if (variantes.length > 0) {
+    const porTelefone = await sb
+      .from('contacts')
+      .select('id')
+      .eq('organization_id', opts.organizationId)
+      .is('deleted_at', null)
+      .is('merged_into_id', null)
+      .in('phone', variantes)
+      .order('created_at', { ascending: true })
+      .limit(1);
+    if (porTelefone.error) throw porTelefone.error;
+    existingId = (porTelefone.data?.[0]?.id as string | undefined) ?? null;
+  }
+  if (!existingId && email) {
+    const porEmail = await sb
+      .from('contacts')
+      .select('id')
+      .eq('organization_id', opts.organizationId)
+      .is('deleted_at', null)
+      .is('merged_into_id', null)
+      .eq('email', email)
+      .order('created_at', { ascending: true })
+      .limit(1);
+    if (porEmail.error) throw porEmail.error;
+    existingId = (porEmail.data?.[0]?.id as string | undefined) ?? null;
+  }
 
   const now = new Date().toISOString();
-  const base: any = {
-    organization_id: opts.organizationId,
-    email,
-    phone,
-    role: normalizeText(opts.contact.role),
-    client_company_id: sanitizeUUID(opts.contact.client_company_id) || null,
-    updated_at: now,
-  };
+  const role = normalizeText(opts.contact.role);
+  const clientCompanyId = sanitizeUUID(opts.contact.client_company_id) || null;
 
-  if (existing.data?.id) {
-    if (name) base.name = name;
-    const { data, error } = await sb.from('contacts').update(base).eq('id', existing.data.id).select('id').single();
+  if (existingId) {
+    const patch: Record<string, unknown> = { updated_at: now };
+    if (name) patch.name = name;
+    if (email) patch.email = email;
+    if (phoneCanon) patch.phone = phoneCanon;
+    if (role) patch.role = role;
+    if (clientCompanyId) patch.client_company_id = clientCompanyId;
+    const { data, error } = await sb.from('contacts').update(patch).eq('id', existingId).select('id').single();
     if (error) throw error;
     return data.id as string;
   }
+
+  const base: any = {
+    organization_id: opts.organizationId,
+    email,
+    phone: phoneCanon,
+    role,
+    client_company_id: clientCompanyId,
+    updated_at: now,
+  };
 
   if (!name) throw new Error('contact.name is required to create a new contact');
   const insert = {
@@ -221,6 +257,15 @@ export async function POST(request: Request) {
     .select('id,title,value,board_id,stage_id,contact_id,client_company_id,is_won,is_lost,loss_reason,closed_at,created_at,updated_at')
     .single();
   if (error) {
+    // ARK (vistoria 19/12, rodada 4): o banco recusa um segundo negocio aberto do mesmo contato na
+    // mesma etapa (gatilho de duplicidade, erro 23505). Antes isso voltava como 500 generico e o
+    // n8n nao sabia que o negocio ja existia.
+    if ((error as { code?: string }).code === '23505') {
+      return NextResponse.json(
+        { error: 'Ja existe um negocio aberto deste contato nesta etapa', code: 'DUPLICATE_DEAL' },
+        { status: 409 }
+      );
+    }
     console.error('[API] Database error:', error)
     return NextResponse.json({ error: 'Internal server error', code: 'DB_ERROR' }, { status: 500 })
   }
