@@ -316,14 +316,27 @@ async function fetchAndStoreEvolutionMedia(
 
   const fromName = media.fileName && media.fileName.includes(".") ? media.fileName.split(".").pop() : undefined;
   const ext = (fromName || EXT_BY_MIME[mimeType] || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
-  const path = `${organizationId}/evolution/${data.key.id}.${ext}`;
+  // ARK (19/12/2026): o nome do arquivo passa a ser a assinatura do CONTEUDO (sha256), nao o id
+  // da mensagem. Antes cada envio gravava uma copia nova: a mesma imagem mandada a 339 leads
+  // ocupava 210 MB e 45 % do balde (411 MB de 923 MB) era arquivo repetido. Agora o mesmo
+  // arquivo e guardado uma vez so; quando ja existe, a mensagem apenas aponta para ele.
+  // Nada apaga arquivo deste balde, entao compartilhar o mesmo arquivo entre mensagens e seguro.
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const sha = Array.from(digest, (x) => x.toString(16).padStart(2, "0")).join("");
+  const path = `${organizationId}/evolution/sha256-${sha}.${ext}`;
 
   const { error: upErr } = await supabase.storage
     .from("messaging-media")
-    .upload(path, bytes, { contentType: mimeType, upsert: true });
+    .upload(path, bytes, { contentType: mimeType, upsert: false });
   if (upErr) {
-    console.warn(`[Evolution] Upload da midia falhou (${mimeType}): ${upErr.message}`);
-    return null;
+    // "ja existe" (HTTP 400 com statusCode "409", code KeyAlreadyExists) = o arquivo ja esta guardado
+    const e = upErr as { message?: string; statusCode?: string | number; status?: number };
+    const jaExiste = String(e.statusCode ?? "") === "409" || e.status === 409 ||
+      /already exists|duplicate/i.test(e.message ?? "");
+    if (!jaExiste) {
+      console.warn(`[Evolution] Upload da midia falhou (${mimeType}): ${upErr.message}`);
+      return null;
+    }
   }
   const { data: pub } = supabase.storage.from("messaging-media").getPublicUrl(path);
 
